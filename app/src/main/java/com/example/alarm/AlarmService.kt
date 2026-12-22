@@ -50,7 +50,8 @@ class AlarmService : Service() {
         val existing = alarms.ringing
         alarm = fired.copy(
             liftCm = maxOf(fired.liftCm, existing?.liftCm ?: 0),
-            liftEnabled = fired.liftEnabled && existing?.liftEnabled != false && hasBarometer()
+            liftEnabled = fired.liftEnabled && existing?.liftEnabled != false && hasBarometer(),
+            timing = puzzles?.timing ?: fired.timing,
         )
         alarms.ringing = alarm
         startForeground(1, notification())
@@ -105,7 +106,7 @@ class AlarmService : Service() {
             this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val prompt = if (alarm.liftEnabled) getString(R.string.ring_prompt, alarm.liftCm / 100f)
-                     else getString(R.string.puzzle_prompt)
+                     else getString(R.string.puzzle_prompt, alarm.timing.nonstop, alarm.timing.total)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(alarm.label.ifBlank { getString(R.string.app_name) })
@@ -129,7 +130,7 @@ class AlarmService : Service() {
             startForeground(1, notification())
             if (audio == null) ring()
         }
-        puzzles = PuzzleSession(alarms.playMs) { total, complete ->
+        puzzles = PuzzleSession(alarms.playMs, alarm.timing) { total, complete ->
             if (active === this) {
                 if (complete) finishRing() else alarms.playMs = total
             }

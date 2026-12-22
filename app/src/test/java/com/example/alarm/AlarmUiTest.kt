@@ -278,6 +278,73 @@ class AlarmUiTest {
         assertEquals(0L, ui.activity.alarms.playMs)
     }
 
+    @Test fun timesAreValidatedPracticedAndSavedWithTheAlarm() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Edit times").performScrollTo().performClick()
+        fun set(label: String, seconds: Int) {
+            ui.onNodeWithText(label).performScrollTo().performTextReplacement(seconds.toString())
+        }
+        set("Nonstop", 35)
+        set("Total play", 30)
+        ui.onNodeWithText("Apply").assertIsNotEnabled()
+        set("Total play", 70)
+        set("Time per game", 12)
+        set("Max gap between moves", 0)
+        ui.onNodeWithText("Apply").assertIsNotEnabled()
+        set("Max gap between moves", 3)
+        ui.onNodeWithText("Apply").performClick()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Try puzzles").performScrollTo().performClick()
+        ui.onNodeWithText("0 / 35 s").assertIsDisplayed()
+        ui.onNodeWithText("0 / 70 s").assertIsDisplayed()
+        ui.onNodeWithText("Next in 12 s").assertIsDisplayed()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Save").performClick()
+        assertEquals(PuzzleTiming(35, 70, 12, 3), AlarmStore(ui.activity).items.single().timing)
+    }
+
+    private fun swipeArrow() {
+        val arrow = ui.onNodeWithContentDescription("Swipe ", substring = true)
+        val label = arrow.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+        arrow.performTouchInput {
+            when (label) {
+                "Swipe up" -> swipeUp()
+                "Swipe down" -> swipeDown()
+                "Swipe left" -> swipeLeft()
+                "Swipe right" -> swipeRight()
+                else -> error(label)
+            }
+        }
+        ui.onNodeWithContentDescription(label).assertDoesNotExist()
+    }
+
+    @Test fun practiceAllowsPoppingBubblesAndSwipingArrows() {
+        ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Try puzzles").performScrollTo().performClick()
+        var bubbles = false
+        var arrows = false
+        repeat(Puzzle.entries.size) {
+            if (ui.onAllNodesWithText("Bubble Pop").fetchSemanticsNodes().isNotEmpty()) {
+                val targets = ui.onAllNodesWithContentDescription("Pop bubble", substring = true)
+                targets.assertCountEquals(4)
+                val popped = targets[0].fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+                targets[0].performTouchInput { click() }
+                ui.onNodeWithContentDescription(popped).assertDoesNotExist()
+                targets.assertCountEquals(4)
+                bubbles = true
+            }
+            if (ui.onAllNodesWithText("Arrow Chase").fetchSemanticsNodes().isNotEmpty()) {
+                swipeArrow()
+                arrows = true
+            }
+            ui.onNodeWithText("Next game").performScrollTo().performClick()
+        }
+        assertTrue(arrows && bubbles)
+        ui.onNodeWithText("0 / 120 s").assertIsDisplayed()
+    }
+
     @Test fun switchingFromLiftStartsPuzzlesAndRecreationPreservesEarnedTime() {
         val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
         sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_PRESSURE))
@@ -294,8 +361,8 @@ class AlarmUiTest {
             val session = checkNotNull(service.get().puzzles)
             val tiles = ui.onAllNodes(hasClickAction())
             repeat(3) { index ->
-                tiles.assertCountEquals(6)
-                tiles[index].performClick()
+                if (session.board.puzzle == Puzzle.Swipe) swipeArrow()
+                else tiles[index].performClick()
                 ui.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, java.util.concurrent.TimeUnit.SECONDS) }
             }
             ui.runOnIdle {

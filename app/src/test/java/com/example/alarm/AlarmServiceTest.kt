@@ -201,7 +201,7 @@ class AlarmServiceTest {
     }
 
     @Test fun liftSettingsFromBeforePuzzlesStillLoad() {
-        val json = Alarm(liftCm = 190).encode().apply { remove("liftEnabled") }
+        val json = Alarm(liftCm = 190).encode().apply { remove("liftEnabled"); remove("timing") }
         assertEquals(Alarm(liftEnabled = true, liftCm = 190), Alarm.decode(json))
     }
 
@@ -222,12 +222,31 @@ class AlarmServiceTest {
             assertEquals(59_000L, app.store.playMs)
             session.tick(60_000)
             assertSame(controller.get(), AlarmService.active)
-            // A new game always has six available tiles.
-            session.play(session.board, (last + 1) % 6, 60_000)
+            session.play(session.board, (last + 1) % session.board.tiles.size, 60_000)
             assertNull(AlarmService.active)
             assertFalse(motor.isVibrating)
             assertNull(app.store.ringing)
             assertEquals(0L, app.store.playMs)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun customTimesSurviveSavingAndControlDismissal() {
+        val defaults = Alarm().encode().apply { remove("timing") }
+        assertEquals(PuzzleTiming(), Alarm.decode(defaults).timing)
+        val timing = PuzzleTiming(nonstop = 7, total = 13, round = 6, gap = 2)
+        app.store.ringing = Alarm(timing = timing)
+        val controller = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            controller.get().onStartCommand(null, 0, 1)
+            val session = checkNotNull(controller.get().puzzles)
+            assertEquals(timing, session.timing)
+            session.resume(0)
+            playFor(session, 0, 7)
+            assertTrue(session.complete)
+            assertEquals(7000L, session.progress.streakMs)
+            assertNull(AlarmService.active)
         } finally {
             controller.destroy()
         }

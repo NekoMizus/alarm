@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PuzzleSessionTest {
     @Test fun strayTapsAndIdleTimeNeverEarnCredit() {
-        val time = PlayTime(0)
+        val time = PlayTime(0, PuzzleTiming())
         repeat(30) {
             time.move(it * 10_000L, 0)
             time.move(it * 10_000L + 1_500, 1)
@@ -22,7 +22,7 @@ class PuzzleSessionTest {
     }
 
     @Test fun thirdMoveConfirmsTheTimeAndIdleResetsOnlyTheStreak() {
-        val time = PlayTime(0)
+        val time = PlayTime(0, PuzzleTiming())
         time.move(100, 0)
         time.move(700, 1)
         assertEquals(0L, time.totalMs)
@@ -36,7 +36,7 @@ class PuzzleSessionTest {
     }
 
     @Test fun fullMinuteNeedsAFinalMoveAndSupportsThinkingTime() {
-        val time = PlayTime(0)
+        val time = PlayTime(0, PuzzleTiming())
         repeat(15) { time.move(it * 4_000L, it % 6) }
         time.move(59_800, 3)
         assertEquals(59_800L, time.streakMs)
@@ -48,7 +48,7 @@ class PuzzleSessionTest {
     }
 
     @Test fun breaksKeepOnlyConfirmedTimeAndRequireThreeNewMoves() {
-        val time = PlayTime(0)
+        val time = PlayTime(0, PuzzleTiming())
         repeat(3) { run ->
             val start = run * 50_000L
             time.move(start, 0)
@@ -67,7 +67,7 @@ class PuzzleSessionTest {
     @Test fun gamesShuffleWithoutRepeatsAndRejectStaleTaps() {
         val session = PuzzleSession(random = Random(1))
         session.resume(500)
-        val games = List(40) { i ->
+        val games = List(Puzzle.entries.size * 10) { i ->
             val board = session.board
             val end = 500 + (i + 1) * 15_000L
             session.tick(end - 1)
@@ -78,7 +78,7 @@ class PuzzleSessionTest {
             assertNotEquals(board.puzzle, session.board.puzzle)
             board.puzzle
         }
-        games.chunked(4).forEach { assertEquals(Puzzle.entries.toSet(), it.toSet()) }
+        games.chunked(Puzzle.entries.size).forEach { assertEquals(Puzzle.entries.toSet(), it.toSet()) }
         assertEquals(0, session.progress.moves)
     }
 
@@ -103,6 +103,48 @@ class PuzzleSessionTest {
         assertEquals(0, session.progress.moves)
     }
 
+    @Test fun customGoalsGapAndRoundAreIndependent() {
+        val timing = PuzzleTiming(nonstop = 8, total = 12, round = 5, gap = 2)
+        val session = PuzzleSession(timing = timing, random = Random(3))
+        session.resume(0)
+        val first = session.board
+        session.tick(4999)
+        assertEquals(1, session.secondsLeft)
+        session.tick(5000)
+        assertEquals(5, session.secondsLeft)
+        assertNotEquals(first.puzzle, session.board.puzzle)
+
+        val time = PlayTime(0, timing)
+        repeat(4) { time.move(it * 2000L, it) }
+        assertEquals(6000L, time.streakMs)
+        time.expire(8001)
+        assertEquals(0L, time.streakMs)
+        repeat(3) { time.move(9000 + it * 2000L, it) }
+        assertFalse(time.isComplete)
+        time.move(15_000, 3)
+        assertEquals(12_000L, time.totalMs)
+        assertTrue(time.isComplete)
+    }
+
+    @Test fun bubblesRespawnInFreshLocationsAndEarnTimeEvenWhenReusingAnIndex() {
+        val session = PuzzleSession(random = Random(5))
+        session.resume(0)
+        while (session.board.puzzle != Puzzle.Bubbles) session.nextPracticeGame(0)
+        repeat(12) { i ->
+            val before = session.board
+            val now = i * 1000L
+            session.play(before, 0, now)
+            val after = session.board
+            assertEquals(4, after.tiles.toSet().size)
+            assertTrue(after.tiles.all { it in Board.bubbleSlots })
+            assertFalse(after.tiles.first() in before.tiles)
+            assertEquals(before.tiles.drop(1), after.tiles.drop(1))
+            session.play(before, 1, now + 500)
+            assertSame(after, session.board)
+        }
+        assertEquals(11000L, session.progress.streakMs)
+    }
+
     @Test fun everyPuzzleCanBePlayedAndDealsAgain() {
         val random = Random(8)
         repeat(50) {
@@ -110,6 +152,8 @@ class PuzzleSessionTest {
                 var board = Board.deal(game, random)
                 val tiles = board.tiles
                 val solution = when (game) {
+                    Puzzle.Bubbles -> listOf(0)
+                    Puzzle.Swipe -> listOf(board.answer)
                     Puzzle.Order -> tiles.indices.sortedBy { tiles[it] }
                     Puzzle.Arithmetic -> {
                         val (a, op, b) = board.question.split(" ")
@@ -122,8 +166,8 @@ class PuzzleSessionTest {
                         tiles.indices.sortedBy { tiles[it] }
                     }
                 }
-                if (game != Puzzle.Pairs) {
-                    val miss = (solution.first() + 1) % 6
+                if (game != Puzzle.Pairs && game != Puzzle.Bubbles) {
+                    val miss = (solution.first() + 1) % tiles.size
                     board = board.play(miss, random)
                     assertFalse(board.enabled(miss))
                     assertSame(board, board.play(miss, random))
@@ -133,6 +177,7 @@ class PuzzleSessionTest {
                     board = board.play(index, random)
                 }
                 assertEquals(game, board.puzzle)
+                if (game == Puzzle.Swipe) assertNotEquals(solution.first(), board.answer)
                 assertNotSame(tiles, board.tiles)
                 assertTrue(board.solved.isEmpty() && board.open.isEmpty() && board.missed.isEmpty())
             }

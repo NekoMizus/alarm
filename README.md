@@ -12,8 +12,10 @@ label, sound, playback level, vibration level and wake-up challenge.
    tone or a document selected with the audio file picker. Tap play to test
    sound and vibration together for up to eight seconds. During the preview,
    use the phone's volume buttons to adjust Android's alarm volume.
-3. New alarms use **Puzzles**. Tap **Try puzzles** for silent practice.
-   Practice never earns time toward a real alarm. Phones with a barometer
+3. New alarms use **Puzzles**. Tap **Edit times** to customize the game
+   rotation and play goals for this alarm. Tap **Try puzzles** for silent
+   practice with the current settings. Use **Next game** to try another
+   game. Practice never earns time toward a real alarm. Phones with a barometer
    can also use **Lift**. Alarms saved before puzzles were added keep their
    lift settings.
 4. Save and grant alarm and notification access when requested. Full-screen
@@ -33,22 +35,34 @@ repeating. Set vibration to **Off** for sound alone.
 
 ## Stop a ringing alarm
 
-Fill either bar by playing for **60 seconds nonstop** or **120 seconds
-in total**. Sound and vibration continue until the move that reaches
-either goal. A shuffled set of four games changes every 15 seconds, with
-no consecutive repeats. Tap numbers in ascending order, solve a small
-sum or difference, spot the odd tile or flip cards to match pairs.
-Finishing a board deals another one. There is no score requirement.
+Fill either play bar. Sound and vibration continue until the move that
+reaches either goal. **Edit times** accepts whole seconds. Tap **Apply**
+and then **Save**. Existing alarms start with the same defaults.
+
+| Setting | Default | Range |
+| --- | ---: | --- |
+| Nonstop | 60 s | 5–600 s |
+| Total play | 120 s | Nonstop goal through 1,200 s |
+| Time per game | 15 s | 5–120 s |
+| Max gap between moves | 4 s | 1–10 s |
+
+Six games rotate in shuffled order with no consecutive repeats. Tap
+numbers in ascending order, solve a small sum or difference, spot the
+odd tile or flip cards to match pairs. In **Bubble Pop**, tap any bubble
+to pop it and make another appear in a random spot. In **Arrow Chase**,
+swipe across the play area in the direction of the arrow. There is no
+score requirement.
 
 After three moves, the timer credits the time between them, starting
 with the first move. Mistakes count. Tapping a disabled tile, repeatedly
 tapping one spot or rapidly tapping less than 150 ms apart doesn't add
-moves. Waiting alone earns nothing. A gap longer than four seconds or
+moves. Waiting alone earns nothing. Exceeding the chosen gap or
 leaving the challenge resets the streak. Switching games keeps it going.
 The total survives breaks and restarts of the ringing service and clears
 when the alarm stops.
 
-Overlapping alarms share a challenge. Puzzles take precedence if either
+Overlapping alarms share a challenge and keep the timing of a puzzle
+session already in progress. Puzzles take precedence if either
 alarm uses them. On a lift alarm, tap **Play puzzles** to switch for this
 ring only. The app switches automatically if the pressure sensor is
 missing, fails to register or stops sending valid readings for ten seconds.

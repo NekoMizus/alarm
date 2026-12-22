@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.random.Random
 
-internal enum class Puzzle { Order, Arithmetic, Odd, Pairs }
+internal enum class Puzzle { Order, Arithmetic, Odd, Pairs, Bubbles, Swipe }
+
+internal enum class Direction { Up, Right, Down, Left }
 
 internal data class Board(
     val puzzle: Puzzle,
@@ -20,7 +22,15 @@ internal data class Board(
         index in tiles.indices && index !in solved && index !in missed && index !in open
 
     companion object {
+        // Four bubbles share eight regions, leaving room to respawn away from the last tap.
+        val bubbleSlots = 0..7
+
         fun deal(puzzle: Puzzle, random: Random, previousAnswer: Int = -1): Board = when (puzzle) {
+            Puzzle.Bubbles -> Board(puzzle, bubbleSlots.shuffled(random).take(4))
+            Puzzle.Swipe -> {
+                val directions = Direction.entries.indices.toList()
+                Board(puzzle, directions, answer = (directions - previousAnswer).random(random))
+            }
             Puzzle.Order -> Board(puzzle, (1..24).shuffled(random).take(6))
             Puzzle.Arithmetic -> {
                 val a = random.nextInt(6, 16)
@@ -55,11 +65,15 @@ internal data class Board(
             else copy(solved = done, missed = emptySet(), open = emptyList())
         }
         return when (puzzle) {
+            Puzzle.Bubbles -> {
+                val next = (bubbleSlots - tiles.toSet()).random(random)
+                copy(tiles = tiles.toMutableList().apply { set(index, next) })
+            }
             Puzzle.Order -> {
                 val smallest = tiles.indices.filterNot { it in solved }.minOf { tiles[it] }
                 if (tiles[index] == smallest) match(setOf(index)) else copy(missed = missed + index)
             }
-            Puzzle.Arithmetic, Puzzle.Odd ->
+            Puzzle.Arithmetic, Puzzle.Odd, Puzzle.Swipe ->
                 if (tiles[index] == answer) deal(puzzle, random, index) else copy(missed = missed + index)
             Puzzle.Pairs -> when {
                 open.size != 1 -> copy(open = listOf(index))
@@ -74,18 +88,17 @@ internal data class PlayProgress(val streakMs: Long, val totalMs: Long, val move
 
 internal class PuzzleSession(
     savedTotal: Long = 0,
+    val timing: PuzzleTiming = PuzzleTiming(),
     private val random: Random = Random.Default,
     private val onProgress: (Long, Boolean) -> Unit = { _, _ -> },
 ) {
-    companion object { const val ROUND_MS = 15_000L }
-
-    private val time = PlayTime(savedTotal)
+    private val time = PlayTime(savedTotal, timing)
     private val deck = mutableListOf<Puzzle>()
     private var deadline = 0L
     private var running = false
     var board by mutableStateOf(nextBoard(null))
         private set
-    var secondsLeft by mutableStateOf((ROUND_MS / 1000).toInt())
+    var secondsLeft by mutableStateOf(timing.round)
         private set
     var progress by mutableStateOf(PlayProgress(0, savedTotal, 0))
         private set
@@ -101,7 +114,7 @@ internal class PuzzleSession(
 
     fun resume(now: Long) {
         running = true
-        if (deadline == 0L) deadline = now + ROUND_MS
+        if (deadline == 0L) deadline = now + timing.roundMs
         tick(now)
     }
 
@@ -112,11 +125,17 @@ internal class PuzzleSession(
         updateProgress()
     }
 
+    fun nextPracticeGame(now: Long) {
+        if (!running || complete) return
+        deadline = now
+        tick(now)
+    }
+
     fun tick(now: Long) {
         if (!running || complete) return
         if (now >= deadline) {
             board = nextBoard(board.puzzle)
-            deadline = now + ROUND_MS - (now - deadline) % ROUND_MS
+            deadline = now + timing.roundMs - (now - deadline) % timing.roundMs
         }
         secondsLeft = ((deadline - now + 999) / 1000).toInt()
         time.expire(now)
@@ -130,7 +149,13 @@ internal class PuzzleSession(
         if (shown !== board || !shown.enabled(index)) return
         board = shown.play(index, random)
         val before = time.totalMs
-        time.move(now, index)
+        // Track the physical target, even when a new bubble reuses the same list index.
+        val target = when (shown.puzzle) {
+            Puzzle.Bubbles -> 10 + shown.tiles[index]
+            Puzzle.Swipe -> 20 + index
+            else -> index
+        }
+        time.move(now, target)
         updateProgress()
         if (time.totalMs != before) onProgress(time.totalMs, complete)
     }

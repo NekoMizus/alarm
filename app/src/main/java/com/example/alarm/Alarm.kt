@@ -7,6 +7,45 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
+internal data class PuzzleTiming(
+    val nonstop: Int = 60,
+    val total: Int = 120,
+    val round: Int = 15,
+    val gap: Int = 4,
+) {
+    init {
+        require(nonstop in NONSTOP && total in TOTAL && total >= nonstop)
+        require(round in ROUND && gap in GAP)
+    }
+
+    val nonstopMs get() = nonstop * 1000
+    val totalMs get() = total * 1000
+    val roundMs get() = round * 1000L
+    val gapMs get() = gap * 1000
+
+    fun encode() = JSONObject().put("nonstop", nonstop).put("total", total)
+        .put("round", round).put("gap", gap)
+
+    companion object {
+        val NONSTOP = 5..600
+        val TOTAL = 5..1200
+        val ROUND = 5..120
+        val GAP = 1..10
+
+        fun decode(json: JSONObject?): PuzzleTiming {
+            val defaults = PuzzleTiming()
+            if (json == null) return defaults
+            fun read(key: String, range: IntRange, fallback: Int) =
+                json.optInt(key, fallback).takeIf { it in range } ?: fallback
+            val nonstop = read("nonstop", NONSTOP, defaults.nonstop)
+            return PuzzleTiming(
+                nonstop, maxOf(nonstop, read("total", TOTAL, defaults.total)),
+                read("round", ROUND, defaults.round), read("gap", GAP, defaults.gap)
+            )
+        }
+    }
+}
+
 internal data class Alarm(
     val id: Int = 0,
     val hour: Int = 7,
@@ -21,6 +60,7 @@ internal data class Alarm(
     val enabled: Boolean = true,
     val due: Long = 0L,
     val liftEnabled: Boolean = false,
+    val timing: PuzzleTiming = PuzzleTiming(),
 ) {
     init {
         require(hour in 0..23 && minute in 0..59 && days in 0..127)
@@ -48,6 +88,7 @@ internal data class Alarm(
         .put("label", label).put("lift", liftCm).put("sound", sound).put("name", soundName)
         .put("volume", volume).put("vibration", vibration).put("enabled", enabled).put("due", due)
         .put("liftEnabled", liftEnabled)
+        .put("timing", timing.encode())
 
     companion object {
         const val DEFAULT_LIFT = 165
@@ -60,6 +101,7 @@ internal data class Alarm(
             json.getString("name"), json.getInt("volume"), json.getInt("vibration"),
             json.getBoolean("enabled"), json.getLong("due"),
             json.optBoolean("liftEnabled", true), // Older alarms were configured for lift.
+            PuzzleTiming.decode(json.optJSONObject("timing")),
         )
     }
 }

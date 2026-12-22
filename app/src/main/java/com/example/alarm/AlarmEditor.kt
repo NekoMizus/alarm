@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
@@ -40,13 +42,23 @@ internal fun AlarmEditor(
     var deleting by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var practicing by rememberSaveable { mutableStateOf(false) }
+    var editingTimes by rememberSaveable { mutableStateOf(false) }
     var silentTest by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scroll = rememberScrollState()
 
     if (practicing) {
         BackHandler { practicing = false }
-        PuzzleScreen(remember { PuzzleSession() }, stringResource(R.string.practice)) { practicing = false }
+        PuzzleScreen(remember { PuzzleSession(timing = draft.timing) }, stringResource(R.string.practice)) {
+            practicing = false
+        }
+        return
+    }
+    if (editingTimes) {
+        PuzzleTimingEditor(draft.timing, onDismiss = { editingTimes = false }) {
+            onChange(draft.copy(timing = it))
+            editingTimes = false
+        }
         return
     }
     if (testing) {
@@ -178,12 +190,18 @@ internal fun AlarmEditor(
                 } else {
                     if (!hasSensor) Text(stringResource(R.string.puzzles), Modifier.padding(vertical = 8.dp))
                     Text(
-                        stringResource(R.string.puzzle_tip),
+                        stringResource(R.string.puzzle_tip, draft.timing.nonstop, draft.timing.total,
+                            draft.timing.round, draft.timing.gap),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(onClick = { practicing = true }) {
-                        Text(stringResource(R.string.try_puzzles))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { practicing = true }) {
+                            Text(stringResource(R.string.try_puzzles))
+                        }
+                        TextButton(onClick = { editingTimes = true }) {
+                            Text(stringResource(R.string.edit_times))
+                        }
                     }
                 }
             }
@@ -204,6 +222,57 @@ internal fun AlarmEditor(
             }
         }
     }
+}
+
+@Composable
+private fun PuzzleTimingEditor(timing: PuzzleTiming, onDismiss: () -> Unit, onApply: (PuzzleTiming) -> Unit) {
+    var nonstop by rememberSaveable { mutableStateOf(timing.nonstop.toString()) }
+    var total by rememberSaveable { mutableStateOf(timing.total.toString()) }
+    var round by rememberSaveable { mutableStateOf(timing.round.toString()) }
+    var gap by rememberSaveable { mutableStateOf(timing.gap.toString()) }
+    val minTotal = nonstop.toIntOrNull()?.takeIf { it in PuzzleTiming.NONSTOP } ?: PuzzleTiming.TOTAL.first
+    val totalRange = minTotal..PuzzleTiming.TOTAL.last
+    val valid = nonstop.toIntOrNull() in PuzzleTiming.NONSTOP && total.toIntOrNull() in totalRange &&
+        round.toIntOrNull() in PuzzleTiming.ROUND && gap.toIntOrNull() in PuzzleTiming.GAP
+    BackHandler(onBack = onDismiss)
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(stringResource(R.string.puzzle_times), style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.time_help))
+        TimeField(R.string.nonstop, nonstop, PuzzleTiming.NONSTOP) { nonstop = it }
+        TimeField(R.string.total, total, totalRange) { total = it }
+        TimeField(R.string.round_time, round, PuzzleTiming.ROUND) { round = it }
+        TimeField(R.string.gap_time, gap, PuzzleTiming.GAP) { gap = it }
+        TextButton(onClick = {
+            val defaults = PuzzleTiming()
+            nonstop = defaults.nonstop.toString()
+            total = defaults.total.toString()
+            round = defaults.round.toString()
+            gap = defaults.gap.toString()
+        }) { Text(stringResource(R.string.reset_times)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            Button(enabled = valid, onClick = {
+                onApply(PuzzleTiming(nonstop.toInt(), total.toInt(), round.toInt(), gap.toInt()))
+            }) { Text(stringResource(R.string.apply_times)) }
+        }
+    }
+}
+
+@Composable
+private fun TimeField(label: Int, value: String, range: IntRange, onChange: (String) -> Unit) {
+    val error = value.toIntOrNull() !in range
+    OutlinedTextField(
+        value, { if (it.all(Char::isDigit) && it.length <= 4) onChange(it) },
+        modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(label)) },
+        suffix = { Text(stringResource(R.string.seconds_unit)) },
+        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        isError = error,
+        supportingText = if (error) ({ Text(stringResource(R.string.time_range, range.first, range.last)) }) else null
+    )
 }
 
 @Composable

@@ -46,6 +46,7 @@ internal fun PuzzleScreen(session: PuzzleSession, title: String, close: (() -> U
     }
 
     val progress = session.progress
+    val timing = session.timing
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 640.dp
         val gap = if (compact) 10.dp else 18.dp
@@ -64,8 +65,8 @@ internal fun PuzzleScreen(session: PuzzleSession, title: String, close: (() -> U
                 }
             } else {
                 Daybreak(Modifier.fillMaxWidth().height(124.dp),
-                    rise = maxOf(progress.streakMs.toFloat() / PlayTime.STREAK_MS,
-                        progress.totalMs.toFloat() / PlayTime.TOTAL_MS)) {
+                    rise = maxOf(progress.streakMs.toFloat() / timing.nonstopMs,
+                        progress.totalMs.toFloat() / timing.totalMs).coerceAtMost(1f)) {
                     Column(Modifier.fillMaxWidth(.72f).padding(start = 20.dp, top = 12.dp)) {
                         Text(title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(clock, color = Ink, style = MaterialTheme.typography.headlineMedium,
@@ -75,18 +76,23 @@ internal fun PuzzleScreen(session: PuzzleSession, title: String, close: (() -> U
             }
             PuzzleCard(session, compact)
             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                Meter(R.string.nonstop, progress.streakMs, PlayTime.STREAK_MS)
+                Meter(R.string.nonstop, progress.streakMs, timing.nonstopMs)
                 Spacer(Modifier.height(gap))
-                Meter(R.string.total, progress.totalMs, PlayTime.TOTAL_MS)
+                Meter(R.string.total, progress.totalMs, timing.totalMs)
             }
             val hint = when {
-                session.complete -> R.string.practice_done
-                progress.moves in 1..2 -> R.string.keep_going
-                progress.moves == 0 && progress.totalMs > 0 -> R.string.paused
-                else -> R.string.play_hint
+                session.complete -> stringResource(R.string.practice_done)
+                progress.moves in 1..2 -> stringResource(R.string.keep_going)
+                progress.moves == 0 && progress.totalMs > 0 -> stringResource(R.string.paused)
+                else -> stringResource(R.string.play_hint, timing.gap)
             }
-            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium,
+            Text(hint, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (close != null && !session.complete) {
+                OutlinedButton(onClick = { session.nextPracticeGame(SystemClock.elapsedRealtime()) }) {
+                    Text(stringResource(R.string.next_game))
+                }
+            }
         }
     }
 }
@@ -112,6 +118,8 @@ private fun PuzzleCard(session: PuzzleSession, compact: Boolean) {
         Puzzle.Arithmetic -> R.string.arithmetic to board.question
         Puzzle.Odd -> R.string.odd to stringResource(R.string.odd_prompt)
         Puzzle.Pairs -> R.string.pairs to stringResource(R.string.pairs_prompt)
+        Puzzle.Bubbles -> R.string.bubbles to stringResource(R.string.bubbles_prompt)
+        Puzzle.Swipe -> R.string.swipe to stringResource(R.string.swipe_prompt)
     }
     val gap = if (compact) 8.dp else 12.dp
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
@@ -125,6 +133,16 @@ private fun PuzzleCard(session: PuzzleSession, compact: Boolean) {
             Text(prompt, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                 textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge)
+            val play: (Int) -> Unit = { session.play(board, it, SystemClock.elapsedRealtime()) }
+            val field = Modifier.fillMaxWidth().height(if (compact) 128.dp else 196.dp)
+            if (board.puzzle == Puzzle.Bubbles) {
+                BubbleField(board, !session.complete, field, play)
+                return@Column
+            }
+            if (board.puzzle == Puzzle.Swipe) {
+                SwipeField(board, !session.complete, field, play)
+                return@Column
+            }
             repeat(2) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     repeat(3) { column ->
@@ -134,7 +152,7 @@ private fun PuzzleCard(session: PuzzleSession, compact: Boolean) {
                         val revealed = index in board.open
                         val hidden = board.puzzle == Puzzle.Pairs && !revealed
                         Surface(
-                            onClick = { session.play(board, index, SystemClock.elapsedRealtime()) },
+                            onClick = { play(index) },
                             enabled = board.enabled(index) && !session.complete,
                             modifier = Modifier.weight(1f).heightIn(min = if (compact) 60.dp else 82.dp),
                             shape = RoundedCornerShape(16.dp),
