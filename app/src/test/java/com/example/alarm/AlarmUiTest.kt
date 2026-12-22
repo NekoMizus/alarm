@@ -80,7 +80,7 @@ class AlarmUiTest {
         val service = Robolectric.buildService(AlarmService::class.java).create()
         try {
             ui.runOnIdle {
-                app.alarms.save(Alarm(), System.currentTimeMillis() - 2 * 86_400_000L)
+                app.alarms.save(Alarm(liftEnabled = true), System.currentTimeMillis() - 2 * 86_400_000L)
                 val alarm = app.alarms.items.single()
                 val intent = Intent(app, AlarmService::class.java)
                     .putExtra("id", alarm.id).putExtra("due", alarm.due)
@@ -136,7 +136,7 @@ class AlarmUiTest {
         var player: MediaPlayer? = null
         ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
-        val alarm = Alarm(enabled = false, label = "Trial", sound = "content://test/song", soundName = "Song")
+        val alarm = Alarm(liftEnabled = true, enabled = false, label = "Trial", sound = "content://test/song", soundName = "Song")
         ui.runOnIdle { ui.activity.alarms.save(alarm) }
         ui.onNodeWithText("Trial").performClick()
         for ((label, level) in listOf("Volume" to 60f, "Vibration" to 100f)) {
@@ -215,6 +215,7 @@ class AlarmUiTest {
         ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
         ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Lift").performScrollTo().performClick()
         ui.onNodeWithText("Test lift").performScrollTo().performClick()
         var time = SystemClock.elapsedRealtimeNanos()
         fun send(hpa: Float, count: Int) = ui.runOnIdle {
@@ -234,7 +235,7 @@ class AlarmUiTest {
         val service = Robolectric.buildService(AlarmService::class.java).create()
         try {
             ui.runOnIdle {
-                ui.activity.alarms.ringing = Alarm(label = "Wake up", vibration = 100)
+                ui.activity.alarms.ringing = Alarm(liftEnabled = true, label = "Wake up", vibration = 100)
                 ui.activity.alarms.baseline = 1000f
                 service.get().onStartCommand(null, 0, 1)
             }
@@ -260,12 +261,56 @@ class AlarmUiTest {
         }
     }
 
-    @Test fun missingBarometerOnlyAllowsDisabledAlarms() {
+    @Test fun canPracticeAndSchedulePuzzlesWithoutABarometer() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         ui.onNodeWithText("Add alarm").performClick()
         ui.onNodeWithText("Test lift").assertDoesNotExist()
+        ui.onNodeWithText("Try puzzles").performScrollTo().performClick()
+        ui.onNodeWithText("Puzzle practice").assertIsDisplayed()
+        ui.onNodeWithText("0 / 60 s").assertIsDisplayed()
+        ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("Save").performClick()
-        ui.onNodeWithText("All alarms are off").assertIsDisplayed()
-        assertFalse(ui.activity.alarms.items.single().enabled)
+        ui.onNodeWithText("Next alarm in").assertIsDisplayed()
+        val saved = ui.activity.alarms.items.single()
+        assertTrue(saved.enabled)
+        assertFalse(saved.liftEnabled)
+        assertEquals(0L, ui.activity.alarms.playMs)
+    }
+
+    @Test fun switchingFromLiftStartsPuzzlesAndRecreationPreservesEarnedTime() {
+        val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
+        sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_PRESSURE))
+        val service = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            ui.runOnIdle {
+                ui.activity.alarms.ringing = Alarm(liftEnabled = true)
+                service.get().onStartCommand(null, 0, 1)
+            }
+            ui.onNodeWithText("Play puzzles").performClick()
+            ui.onNodeWithText("0 / 120 s").assertIsDisplayed()
+            ui.onNodeWithText("Done").assertDoesNotExist()
+            assertTrue(sensors.listeners.isEmpty())
+            val session = checkNotNull(service.get().puzzles)
+            val tiles = ui.onAllNodes(hasClickAction())
+            repeat(3) { index ->
+                tiles.assertCountEquals(6)
+                tiles[index].performClick()
+                ui.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+            ui.runOnIdle {
+                assertTrue(session.progress.streakMs >= 2_000)
+                assertSame(service.get(), AlarmService.active)
+            }
+            val earned = session.progress.totalMs
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText("0 / 60 s").assertIsDisplayed()
+            assertSame(session, service.get().puzzles)
+            assertEquals(earned, session.progress.totalMs)
+            assertEquals(0L, session.progress.streakMs)
+        } finally {
+            service.destroy()
+        }
     }
 
     @Test fun deniedExactAccessPreservesDraft() {
@@ -293,6 +338,7 @@ class AlarmUiTest {
         ui.activityRule.scenario.recreate()
         ui.onNodeWithText("Morning").assertIsDisplayed()
         ui.onNodeWithContentDescription("Monday").assertIsOn()
+        ui.onNodeWithText("Lift").performScrollTo().performClick()
         ui.onNodeWithText("Test lift").performScrollTo().performClick()
         ui.onNodeWithText("Lift test").assertIsDisplayed()
         ui.onNodeWithText("Done").performClick()

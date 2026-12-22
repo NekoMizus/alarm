@@ -157,10 +157,6 @@ class MainActivity : ComponentActivity() {
             warning = checkAccess()
             when {
                 !alarm.enabled -> save(alarm)
-                !sensor -> {
-                    save(alarm.copy(enabled = false))
-                    message(R.string.no_sensor)
-                }
                 warning == Access.Exact -> blocked = Access.Exact
                 Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> {
@@ -190,8 +186,8 @@ class MainActivity : ComponentActivity() {
         if (edited == null) {
             val issue = warning?.takeIf { alarms.items.isNotEmpty() }
             HomeScreen(
-                alarms.items, if (sensor) issue?.message else R.string.no_sensor,
-                onSettings = if (sensor && issue != null) ({ openSettings(issue) }) else null,
+                alarms.items, issue?.message, sensor,
+                onSettings = if (issue != null) ({ openSettings(issue) }) else null,
                 onEdit = { draft = it }, onToggle = { submit(it.copy(enabled = !it.enabled)) }
             )
         } else {

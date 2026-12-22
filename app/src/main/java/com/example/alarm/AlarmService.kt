@@ -26,6 +26,8 @@ class AlarmService : Service() {
         private set
     internal var reading by mutableStateOf(LiftReading())
         private set
+    internal var puzzles by mutableStateOf<PuzzleSession?>(null)
+        private set
     private var monitor: LiftMonitor? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audio: AlarmAudio? = null
@@ -43,23 +45,32 @@ class AlarmService : Service() {
             return START_NOT_STICKY
         }
 
-        // Overlapping alarms share the original reference and require the higher lift.
+        // Overlaps share one challenge. Never switch back to lift during play.
         if (intent != null && active == null) alarms.ringing = null
         val existing = alarms.ringing
-        alarm = fired.copy(liftCm = maxOf(fired.liftCm, existing?.liftCm ?: 0))
+        alarm = fired.copy(
+            liftCm = maxOf(fired.liftCm, existing?.liftCm ?: 0),
+            liftEnabled = fired.liftEnabled && existing?.liftEnabled != false && hasBarometer()
+        )
         alarms.ringing = alarm
         startForeground(1, notification())
         active = this
-        if (monitor == null) {
+        if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:lift").apply {
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ring").apply {
                     acquire(60 * 60 * 1000L)
                 }
+        }
+        if (!alarm.liftEnabled) {
+            playPuzzles()
+            ring()
+        } else if (monitor == null) {
             monitor = LiftMonitor(
                 this, alarm.liftCm, alarms.baseline,
                 onBaseline = { alarms.baseline = it }, onPlaybackReady = ::ring
             ) {
                 reading = it
+                if (it.unavailable) playPuzzles()
                 if (it.complete) finishRing()
             }
             monitor?.start()
@@ -93,10 +104,12 @@ class AlarmService : Service() {
         val open = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
+        val prompt = if (alarm.liftEnabled) getString(R.string.ring_prompt, alarm.liftCm / 100f)
+                     else getString(R.string.puzzle_prompt)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(alarm.label.ifBlank { getString(R.string.app_name) })
-            .setContentText(getString(R.string.ring_prompt, alarm.liftCm / 100f))
+            .setContentText(prompt)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -106,9 +119,21 @@ class AlarmService : Service() {
             .build()
     }
 
-    // Only available if pressure registration fails or the sensor stops returning data.
-    internal fun stopAfterSensorFailure() {
-        if (reading.unavailable) finishRing()
+    internal fun playPuzzles() {
+        if (active !== this || puzzles != null) return
+        monitor?.stop()
+        monitor = null
+        if (alarm.liftEnabled) {
+            alarm = alarm.copy(liftEnabled = false)
+            alarms.ringing = alarm
+            startForeground(1, notification())
+            if (audio == null) ring()
+        }
+        puzzles = PuzzleSession(alarms.playMs) { total, complete ->
+            if (active === this) {
+                if (complete) finishRing() else alarms.playMs = total
+            }
+        }
     }
 
     private fun finishRing() {
@@ -120,6 +145,8 @@ class AlarmService : Service() {
 
     private fun release() {
         if (active === this) active = null
+        puzzles?.pause()
+        puzzles = null
         monitor?.stop()
         monitor = null
         stopOutputs()

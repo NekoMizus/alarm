@@ -56,8 +56,8 @@ internal class LiftMonitor(
         startMs = SystemClock.elapsedRealtime()
         val pressure = manager.getDefaultSensor(Sensor.TYPE_PRESSURE)
         if (pressure == null || !manager.registerListener(this, pressure, 40_000)) {
-            timeout.run()
             beginPlayback()
+            timeout.run()
             return
         }
         val motion = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)

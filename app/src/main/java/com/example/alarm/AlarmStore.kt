@@ -114,8 +114,15 @@ internal class AlarmStore(private val context: Context) {
         get() = prefs.getString("ringing", null)?.let { Alarm.decode(JSONObject(it)) }
         set(value) = prefs.edit {
             putString("ringing", value?.encode()?.toString())
-            if (value == null) remove("baseline")
+            if (value == null) {
+                remove("baseline")
+                remove("playMs")
+            }
         }
+
+    var playMs: Long
+        get() = prefs.getLong("playMs", 0L)
+        set(value) = prefs.edit { putLong("playMs", value) }
 
     var baseline: Float
         get() = prefs.getFloat("baseline", 0f)

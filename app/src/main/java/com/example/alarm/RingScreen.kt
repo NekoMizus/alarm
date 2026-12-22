@@ -27,14 +27,17 @@ import java.util.Date
 @Composable
 internal fun RingScreen(service: AlarmService) {
     val alarm = service.alarm
+    val title = alarm.label.ifBlank { stringResource(R.string.ring_title) }
+    service.puzzles?.let {
+        PuzzleScreen(it, title)
+        return
+    }
     LiftScreen(
-        title = alarm.label.ifBlank { stringResource(R.string.ring_title) },
+        title = title,
         targetCm = alarm.liftCm,
         reading = service.reading,
     ) {
-        if (service.reading.unavailable) {
-            Button(onClick = service::stopAfterSensorFailure) { Text(stringResource(R.string.stop_failure)) }
-        }
+        Button(onClick = service::playPuzzles) { Text(stringResource(R.string.play_puzzles)) }
     }
 }
 

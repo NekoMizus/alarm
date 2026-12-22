@@ -20,6 +20,7 @@ internal data class Alarm(
     val vibration: Int = 70,
     val enabled: Boolean = true,
     val due: Long = 0L,
+    val liftEnabled: Boolean = false,
 ) {
     init {
         require(hour in 0..23 && minute in 0..59 && days in 0..127)
@@ -46,6 +47,7 @@ internal data class Alarm(
         .put("id", id).put("hour", hour).put("minute", minute).put("days", days)
         .put("label", label).put("lift", liftCm).put("sound", sound).put("name", soundName)
         .put("volume", volume).put("vibration", vibration).put("enabled", enabled).put("due", due)
+        .put("liftEnabled", liftEnabled)
 
     companion object {
         const val DEFAULT_LIFT = 165
@@ -57,6 +59,7 @@ internal data class Alarm(
             json.getString("label"), json.getInt("lift"), json.getString("sound"),
             json.getString("name"), json.getInt("volume"), json.getInt("vibration"),
             json.getBoolean("enabled"), json.getLong("due"),
+            json.optBoolean("liftEnabled", true), // Older alarms were configured for lift.
         )
     }
 }

@@ -2,30 +2,23 @@
 
 A local Android alarm clock built with Kotlin, Java, Compose and Material 3.
 Create one-time alarms or repeat them on selected weekdays. Each alarm has a
-label, sound, playback level, vibration level and lift target.
+label, sound, playback level, vibration level and wake-up challenge.
 
 ## Set up a wake-up
 
-1. Leave the phone on the surface where it will rest overnight. Tap **Add
-   alarm**, then tap the time to change it. Leaving all days unselected makes
+1. Tap **Add alarm**, then tap the time to change it. Leaving all days unselected makes
    the alarm ring once.
 2. Tap **Alarm sound** to use the current system default, another phone alarm
    tone or a document selected with the audio file picker. Tap play to test
    sound and vibration together for up to eight seconds. During the preview,
    use the phone's volume buttons to adjust Android's alarm volume.
-3. Start **Test lift** from the nightstand. The test uses the selected sound,
-   volume, vibration and lift target, including unsaved changes. Try your
-   highest seated reach, then stand and reach overhead. Adjust the target
-   until only the standing lift succeeds. The default is **1.65 m**. The range
-   is 0.50–2.50 m in 5 cm steps.
+3. New alarms use **Puzzles**. Tap **Try puzzles** for silent practice.
+   Practice never earns time toward a real alarm. Phones with a barometer
+   can also use **Lift**. Alarms saved before puzzles were added keep their
+   lift settings.
 4. Save and grant alarm and notification access when requested. Full-screen
-   access lets Android open the lift screen over the lock screen. Otherwise,
+   access lets Android open the challenge over the lock screen. Otherwise,
    open the alarm notification to see progress.
-
-Choose **Silent test** to start with both outputs off. During either test,
-tap **Sound** and **Vibration** independently to compare readings. These
-controls only affect the test. The highest reading stays visible after
-success. Return the phone to the nightstand before tapping **Try again**.
 
 Above **70% volume**, the app requests extra gain for the selected sound,
 up to **+12 dB** at 100%. Actual loudness depends on the recording, the
@@ -39,6 +32,39 @@ pauses for 80 ms, runs for another 980 ms and pauses for 200 ms before
 repeating. Set vibration to **Off** for sound alone.
 
 ## Stop a ringing alarm
+
+Fill either bar by playing for **60 seconds nonstop** or **120 seconds
+in total**. Sound and vibration continue until the move that reaches
+either goal. A shuffled set of four games changes every 15 seconds, with
+no consecutive repeats. Tap numbers in ascending order, solve a small
+sum or difference, spot the odd tile or flip cards to match pairs.
+Finishing a board deals another one. There is no score requirement.
+
+After three moves, the timer credits the time between them, starting
+with the first move. Mistakes count. Tapping a disabled tile, repeatedly
+tapping one spot or rapidly tapping less than 150 ms apart doesn't add
+moves. Waiting alone earns nothing. A gap longer than four seconds or
+leaving the challenge resets the streak. Switching games keeps it going.
+The total survives breaks and restarts of the ringing service and clears
+when the alarm stops.
+
+Overlapping alarms share a challenge. Puzzles take precedence if either
+alarm uses them. On a lift alarm, tap **Play puzzles** to switch for this
+ring only. The app switches automatically if the pressure sensor is
+missing, fails to register or stops sending valid readings for ten seconds.
+
+## Optional lift challenge
+
+Start **Test lift** from the nightstand. The test uses the selected sound,
+volume, vibration and lift target, including unsaved changes. Try your
+highest seated reach, then stand and reach overhead. Adjust the target
+until only the standing lift succeeds. The default is **1.65 m**. The range
+is 0.50–2.50 m in 5 cm steps.
+
+Choose **Silent test** to start with both outputs off. During either test,
+tap **Sound** and **Vibration** independently to compare readings. These
+controls only affect the test. The highest reading stays visible after
+success. Return the phone to the nightstand before tapping **Try again**.
 
 Stand up and raise the phone overhead. Sound and vibration continue
 throughout the lift and the two-second hold. You can complete the lift
@@ -62,10 +88,8 @@ the target (at most 20 cm). Larger dips pause the timer for up to 0.6 seconds.
 Lowering the phone longer resets the timer and requires the full lift again.
 Opening the app or rotating the phone does not reset the reference during an
 alarm. There is no snooze or ordinary dismiss button.
-If alarms overlap, they share the original reference and the higher target.
+Overlapping lift alarms share the original reference and the higher target.
 
-A barometer is required to enable alarms. If it fails to register or stops
-providing valid readings for ten seconds during ringing, a stop button appears.
 The sensor measures the phone, so posture cannot be guaranteed. Pressure
 changes, sensor noise, bedside height and individual reach affect results.
 Test with the actual phone and placement before relying on an alarm.
@@ -97,7 +121,9 @@ version is API 23. The application ID remains `com.example.alarm`.
 The standard debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
 The JVM suite uses deterministic pressure traces and Robolectric for service,
 scheduling and Compose interactions. For a device check, schedule an alarm
-a few minutes ahead and lock the screen. Verify the alarm keeps ringing
-while stationary, during a partial lift and through the hold until success.
+a few minutes ahead and lock the screen. Verify idle puzzles keep ringing,
+pauses retain only the total and reaching either goal stops both outputs.
+With **Lift** selected, verify ringing continues while stationary, during
+a partial lift and through the hold until success.
 Compare against **Test lift** with both outputs, each one alone and both
 muted. Repeat after a reboot and with a selected audio document.

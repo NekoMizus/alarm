@@ -69,7 +69,7 @@ internal fun currentMillis(): Long {
 
 @Composable
 internal fun HomeScreen(
-    alarms: List<Alarm>, issue: Int?, onSettings: (() -> Unit)?,
+    alarms: List<Alarm>, issue: Int?, sensor: Boolean, onSettings: (() -> Unit)?,
     onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit,
 ) {
     var help by rememberSaveable { mutableStateOf(false) }
@@ -142,7 +142,7 @@ internal fun HomeScreen(
                 }
             }
             items(alarms, key = { it.id }) { alarm ->
-                AlarmRow(alarm, { onEdit(alarm) }, { onToggle(alarm) })
+                AlarmRow(alarm, sensor && alarm.liftEnabled, { onEdit(alarm) }, { onToggle(alarm) })
             }
         }
         Button(
@@ -194,7 +194,7 @@ private fun NextAlarm(next: Alarm?) {
 }
 
 @Composable
-private fun AlarmRow(alarm: Alarm, edit: () -> Unit, toggle: () -> Unit) {
+private fun AlarmRow(alarm: Alarm, lift: Boolean, edit: () -> Unit, toggle: () -> Unit) {
     val time = alarmTime(alarm)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -220,9 +220,10 @@ private fun AlarmRow(alarm: Alarm, edit: () -> Unit, toggle: () -> Unit) {
                         fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (lift) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        stringResource(R.string.meters, alarm.liftCm / 100f), fontSize = 14.sp,
+                        if (lift) stringResource(R.string.meters, alarm.liftCm / 100f)
+                        else stringResource(R.string.puzzles), fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }

@@ -39,10 +39,16 @@ internal fun AlarmEditor(
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
+    var practicing by rememberSaveable { mutableStateOf(false) }
     var silentTest by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scroll = rememberScrollState()
 
+    if (practicing) {
+        BackHandler { practicing = false }
+        PuzzleScreen(remember { PuzzleSession() }, stringResource(R.string.practice)) { practicing = false }
+        return
+    }
     if (testing) {
         BackHandler { testing = false }
         LiftTest(draft, silentTest) { testing = false }
@@ -133,20 +139,33 @@ internal fun AlarmEditor(
                 }
             }
             Section {
-                val liftTitle = stringResource(R.string.lift)
-                SettingTitle(liftTitle, stringResource(R.string.meters, draft.liftCm / 100f))
-                Slider(
-                    value = draft.liftCm.toFloat(),
-                    onValueChange = { onChange(draft.copy(liftCm = (it / 5).roundToInt() * 5)) },
-                    valueRange = Alarm.MIN_LIFT.toFloat()..Alarm.MAX_LIFT.toFloat(),
-                    steps = (Alarm.MAX_LIFT - Alarm.MIN_LIFT) / 5 - 1,
-                    modifier = Modifier.helpDescription(liftTitle)
-                )
-                Text(
-                    stringResource(if (hasSensor) R.string.lift_tip else R.string.no_sensor),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(stringResource(R.string.dismissal), fontWeight = FontWeight.SemiBold)
+                val lift = hasSensor && draft.liftEnabled
                 if (hasSensor) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        listOf(R.string.puzzles, R.string.lift_option).forEachIndexed { i, label ->
+                            SegmentedButton(
+                                selected = lift == (i == 1),
+                                onClick = { onChange(draft.copy(liftEnabled = i == 1)) },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2)
+                            ) { Text(stringResource(label)) }
+                        }
+                    }
+                }
+                if (lift) {
+                    val liftTitle = stringResource(R.string.lift)
+                    SettingTitle(liftTitle, stringResource(R.string.meters, draft.liftCm / 100f))
+                    Slider(
+                        value = draft.liftCm.toFloat(),
+                        onValueChange = { onChange(draft.copy(liftCm = (it / 5).roundToInt() * 5)) },
+                        valueRange = Alarm.MIN_LIFT.toFloat()..Alarm.MAX_LIFT.toFloat(),
+                        steps = (Alarm.MAX_LIFT - Alarm.MIN_LIFT) / 5 - 1,
+                        modifier = Modifier.helpDescription(liftTitle)
+                    )
+                    Text(
+                        stringResource(R.string.lift_tip),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { silentTest = false; testing = true }) {
@@ -155,6 +174,16 @@ internal fun AlarmEditor(
                         TextButton(onClick = { silentTest = true; testing = true }) {
                             Text(stringResource(R.string.silent_test))
                         }
+                    }
+                } else {
+                    if (!hasSensor) Text(stringResource(R.string.puzzles), Modifier.padding(vertical = 8.dp))
+                    Text(
+                        stringResource(R.string.puzzle_tip),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = { practicing = true }) {
+                        Text(stringResource(R.string.try_puzzles))
                     }
                 }
             }

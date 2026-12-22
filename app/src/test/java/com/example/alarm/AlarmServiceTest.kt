@@ -80,7 +80,7 @@ class AlarmServiceTest {
         assertNull(restored.consume(saved.id, saved.due, saved.due))
     }
 
-    @Test fun serviceRejectsManualStopAndKeepsReferenceOnRestart() {
+    @Test fun liftKeepsReferenceOnRestart() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
         val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
@@ -96,14 +96,14 @@ class AlarmServiceTest {
         }
         val first = Robolectric.buildService(AlarmService::class.java).create()
         val now = System.currentTimeMillis()
-        assertTrue(app.store.save(Alarm(), now - 86_400_000L))
+        assertTrue(app.store.save(Alarm(liftEnabled = true), now - 86_400_000L))
         val alarm = app.store.items.single()
         val intent = Intent(app, AlarmService::class.java).putExtra("id", alarm.id).putExtra("due", alarm.due)
         first.get().onStartCommand(intent, 0, 1)
         assertFalse(app.store.items.single().enabled)
         sendPressure(1000f, 7)
         assertEquals(1000f, app.store.baseline, 0f)
-        first.get().stopAfterSensorFailure()
+        assertNull(first.get().puzzles)
         assertSame(first.get(), AlarmService.active)
         first.destroy()
         val second = Robolectric.buildService(AlarmService::class.java).create()
@@ -147,7 +147,7 @@ class AlarmServiceTest {
         val controller = Robolectric.buildService(AlarmService::class.java).create()
         val service = controller.get()
         try {
-            app.store.ringing = Alarm(vibration = 100)
+            app.store.ringing = Alarm(vibration = 100, liftEnabled = true)
             service.onStartCommand(null, 0, 1)
             sample(1000f, 5)
             assertFalse(motor.isVibrating)
@@ -163,7 +163,7 @@ class AlarmServiceTest {
             motion(vibrating = false)
             sample(999.75f, 18)
             assertTrue(service.reading.holdMs in 1 until LiftDetector.HOLD_MS)
-            service.stopAfterSensorFailure()
+            assertNull(service.puzzles)
             assertTrue(motor.isVibrating)
             sample(999.75f, 12)
             assertNull(AlarmService.active)
@@ -174,7 +174,7 @@ class AlarmServiceTest {
         }
     }
 
-    @Test fun slowSensorCannotDelayRingingAndFailureStillAllowsStop() {
+    @Test fun slowSensorCannotDelayRingingAndFailureSwitchesToPuzzles() {
         val motor = shadowOf(app.getSystemService(Vibrator::class.java))
         motor.setHasVibrator(true)
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
@@ -182,7 +182,7 @@ class AlarmServiceTest {
         sensors.addSensor(pressure)
         val controller = Robolectric.buildService(AlarmService::class.java).create()
         val service = controller.get()
-        app.store.ringing = Alarm()
+        app.store.ringing = Alarm(liftEnabled = true)
         service.onStartCommand(null, 0, 1)
         sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(pressure)
             .setTimestamp(SystemClock.elapsedRealtimeNanos()).setValues(floatArrayOf(1000f)).build())
@@ -193,8 +193,78 @@ class AlarmServiceTest {
         main.idleFor(9, TimeUnit.SECONDS)
         assertTrue(service.reading.unavailable)
         assertTrue(motor.isVibrating)
-        service.stopAfterSensorFailure()
-        assertNull(AlarmService.active)
+        assertNotNull(service.puzzles)
+        assertSame(service, AlarmService.active)
+        assertTrue(sensors.listeners.isEmpty())
+        assertFalse(app.store.ringing!!.liftEnabled)
         controller.destroy()
+    }
+
+    @Test fun liftSettingsFromBeforePuzzlesStillLoad() {
+        val json = Alarm(liftCm = 190).encode().apply { remove("liftEnabled") }
+        assertEquals(Alarm(liftEnabled = true, liftCm = 190), Alarm.decode(json))
+    }
+
+    @Test fun puzzleAlarmRingsUntilTheFullMinuteEvenWithAPressureSensor() {
+        val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
+        sensors.addSensor(ShadowSensor.newInstance(Sensor.TYPE_PRESSURE))
+        val motor = shadowOf(app.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        val controller = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            app.store.ringing = Alarm()
+            controller.get().onStartCommand(null, 0, 1)
+            val session = checkNotNull(controller.get().puzzles)
+            assertTrue(sensors.listeners.isEmpty())
+            session.resume(0)
+            val last = playFor(session, 0, 59)
+            assertTrue(motor.isVibrating)
+            assertEquals(59_000L, app.store.playMs)
+            session.tick(60_000)
+            assertSame(controller.get(), AlarmService.active)
+            // A new game always has six available tiles.
+            session.play(session.board, (last + 1) % 6, 60_000)
+            assertNull(AlarmService.active)
+            assertFalse(motor.isVibrating)
+            assertNull(app.store.ringing)
+            assertEquals(0L, app.store.playMs)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun serviceRestartKeepsCumulativeTimeButBreaksTheStreak() {
+        app.store.ringing = Alarm()
+        repeat(3) { run ->
+            val controller = Robolectric.buildService(AlarmService::class.java).create()
+            try {
+                controller.get().onStartCommand(null, 0, run + 1)
+                val session = checkNotNull(controller.get().puzzles)
+                val start = 50_000L * run
+                session.resume(start)
+                assertEquals(0L, session.progress.streakMs)
+                assertEquals(40_000L * run, session.progress.totalMs)
+                playFor(session, start, 40)
+                if (run < 2) assertSame(controller.get(), AlarmService.active)
+                else assertNull(AlarmService.active)
+            } finally {
+                controller.destroy()
+            }
+        }
+        assertNull(app.store.ringing)
+        assertEquals(0L, app.store.playMs)
+    }
+
+    private fun playFor(session: PuzzleSession, start: Long, seconds: Int): Int {
+        var previous = -1
+        for (second in 0..seconds) {
+            val now = start + second * 1000L
+            session.tick(now)
+            val board = session.board
+            val index = board.tiles.indices.first { it != previous && board.enabled(it) }
+            session.play(board, index, now)
+            previous = index
+        }
+        return previous
     }
 }
