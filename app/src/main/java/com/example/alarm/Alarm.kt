@@ -1,0 +1,64 @@
+package com.example.alarm
+
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+internal data class Alarm(
+    val id: Int = 0,
+    val hour: Int = 7,
+    val minute: Int = 0,
+    val days: Int = 0,
+    val label: String = "",
+    val liftCm: Int = DEFAULT_LIFT,
+    val sound: String = "",
+    val soundName: String = "",
+    val volume: Int = 85,
+    val vibration: Int = 70,
+    val enabled: Boolean = true,
+    val due: Long = 0L,
+) {
+    init {
+        require(hour in 0..23 && minute in 0..59 && days in 0..127)
+        require(liftCm in MIN_LIFT..MAX_LIFT && volume in 1..100 && vibration in 0..100)
+    }
+
+    val time: LocalTime get() = LocalTime.of(hour, minute)
+
+    fun repeatsOn(day: DayOfWeek) = days and day.bit != 0
+
+    // Resolve each date in local time so DST changes do not shift later alarms.
+    fun nextAfter(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        for (offset in 0L..7L) {
+            val date = today.plusDays(offset)
+            if (days != 0 && !repeatsOn(date.dayOfWeek)) continue
+            val trigger = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+            if (trigger > now) return trigger
+        }
+        error("No matching day")
+    }
+
+    fun encode(): JSONObject = JSONObject()
+        .put("id", id).put("hour", hour).put("minute", minute).put("days", days)
+        .put("label", label).put("lift", liftCm).put("sound", sound).put("name", soundName)
+        .put("volume", volume).put("vibration", vibration).put("enabled", enabled).put("due", due)
+
+    companion object {
+        const val DEFAULT_LIFT = 165
+        const val MIN_LIFT = 50
+        const val MAX_LIFT = 250
+
+        fun decode(json: JSONObject) = Alarm(
+            json.getInt("id"), json.getInt("hour"), json.getInt("minute"), json.getInt("days"),
+            json.getString("label"), json.getInt("lift"), json.getString("sound"),
+            json.getString("name"), json.getInt("volume"), json.getInt("vibration"),
+            json.getBoolean("enabled"), json.getLong("due"),
+        )
+    }
+}
+
+internal val DayOfWeek.bit get() = 1 shl (value - 1)

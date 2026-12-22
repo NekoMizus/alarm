@@ -1,18 +1,67 @@
 # Alarm
 
-A single-screen Android starter using Kotlin, Jetpack Compose and Material 3.
-It displays “No alarms set” and follows the system theme. Alarm scheduling
-is outside this starter's scope.
+A local Android alarm clock built with Kotlin, Java, Compose and Material 3.
+Create one-time alarms or repeat them on selected weekdays. Each alarm has a
+label, sound, playback level, vibration level and lift target.
 
-## Run locally
+## Set up a wake-up
 
-Open this directory in Android Studio. Select JDK 17 for Gradle, install
-Android SDK Platform 36 and Build Tools 35.0.0, then sync and run the
-`app` configuration on a device or emulator running API 23 or newer.
+1. Leave the phone on the surface where it will rest overnight. Tap **Add
+   alarm**, then tap the time to change it. Leaving all days unselected makes
+   the alarm ring once.
+2. Start **Test lift** with the phone still in that spot. Try your highest
+   seated reach, then try standing with the phone overhead. The silent test
+   shows the highest reading. Adjust the target until only the standing lift
+   succeeds. The default is **1.65 m**. The range is 0.50–2.50 m in 5 cm steps.
+3. Tap **Alarm sound** to use the current system default, another phone alarm
+   tone or a document selected with the audio file picker. Preview it with
+   the play button. Playback volume scales the system alarm volume. Check
+   that your device's alarm stream is audible. Vibration strength also
+   changes pulse length for phones without amplitude control.
+4. Save and grant alarm and notification access when requested. Full-screen
+   access lets Android open the lift screen over the lock screen. Otherwise,
+   open the alarm notification to see progress.
 
-For a command-line build, set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to
-the Android SDK directory. Run `./gradlew assembleDebug` (Windows users
-can run `gradlew.bat assembleDebug`). The APK is written to
-`app/build/outputs/apk/debug/app-debug.apk`.
+The ringing service takes its reference from the opening barometer readings
+at alarm time. It estimates relative height from pressure, filters outliers,
+checks for recent motion when an accelerometer is available, and requires two
+seconds continuously above the target. Opening the app or rotating the phone
+does not reset the reference. There is no snooze or ordinary dismiss button.
+If alarms overlap, they share the original reference and the higher target.
 
-The application ID and namespace use the placeholder `com.example.alarm`.
+A barometer is required to enable alarms. If it fails to register or stops
+providing valid readings for ten seconds during ringing, a stop button appears.
+The sensor measures the phone, so posture cannot be guaranteed. Pressure
+changes, sensor noise, bedside height and individual reach affect results.
+Test with the actual phone and placement before relying on an alarm.
+
+## Android behavior
+
+Android's alarm clock scheduler handles each occurrence. Alarms are restored
+after reboot and recalculated on clock and time zone changes. A one-time alarm
+switches off when it fires. Repeating alarms schedule the next local occurrence.
+The app manages its own schedule and uses the phone's alarm sounds. It does
+not change alarms saved in other clock apps.
+
+Alarm settings are stored locally in device-protected preferences where
+available so that alarms can run before the first unlock. Selected files use
+a persistent Android document read grant. If a file cannot be opened, the
+app tries the default alarm and then a built-in beep. No network, location
+or broad media permission is needed.
+
+## Build and verify
+
+Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Set `JAVA_HOME`
+and `ANDROID_HOME` or open the project in Android Studio. The minimum Android
+version is API 23. The application ID remains `com.example.alarm`.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+The standard debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
+The JVM suite uses deterministic pressure traces and Robolectric for service,
+scheduling and Compose interactions. For a device check, schedule an alarm
+a few minutes ahead, lock the screen, verify sound and vibration, try a
+short lift, then sustain the full lift. Repeat after a reboot and with a
+selected audio document.
