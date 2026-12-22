@@ -10,3 +10,5 @@ captures/
 *.keystore
 keystore.properties
 .DS_Store
+/.ai/
+/AGENTS.md
