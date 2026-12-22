@@ -32,8 +32,19 @@ phones with a single vibration strength. At 100%, the motor runs for 980 ms,
 pauses for 80 ms, runs for another 980 ms and pauses for 200 ms before
 repeating. Set vibration to **Off** for sound alone.
 
-The ringing service takes its reference from the opening barometer readings
-at alarm time. It estimates relative height from pressure and filters outliers.
+## Stop a ringing alarm
+
+Tap **Start lift** on the alarm screen to pause sound and vibration for
+10 seconds. Wait for the prompt to raise your phone, then stand up and
+hold it overhead. If the countdown expires, the alarm rings again.
+Tap **Start lift** to retry from the same original height.
+
+The service records the bedside pressure before starting sound and vibration,
+waiting at most one second. While ringing, it checks sensor availability but
+ignores lift progress. Each attempt discards the first 300 milliseconds of
+readings to let the phone settle. If the sensor provided no initial reading,
+leave the phone on the nightstand until the prompt to raise it appears.
+The app estimates relative height from pressure and filters outliers.
 Reaching the full target starts a two-second hold. When an accelerometer is
 available, recent movement is checked only as the hold starts. You can then
 keep your arm still. The progress bar shows elapsed hold time.
@@ -78,6 +89,8 @@ version is API 23. The application ID remains `com.example.alarm`.
 The standard debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
 The JVM suite uses deterministic pressure traces and Robolectric for service,
 scheduling and Compose interactions. For a device check, schedule an alarm
-a few minutes ahead, lock the screen, verify sound and vibration, try a
-short lift, then sustain the full lift. Repeat after a reboot and with a
-selected audio document.
+a few minutes ahead, lock the screen and verify sound and vibration.
+Tap **Start lift**, try a short lift and let the countdown expire. Check
+that ringing resumes, then retry and sustain the full lift. Compare readings
+with the silent lift test. Repeat after a reboot and with a selected audio
+document.

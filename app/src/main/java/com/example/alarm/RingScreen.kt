@@ -26,9 +26,15 @@ internal fun RingScreen(service: AlarmService) {
         title = alarm.label.ifBlank { stringResource(R.string.ring_title) },
         targetCm = alarm.liftCm,
         reading = service.reading,
+        awaitingLift = service.playing,
+        quietSeconds = service.quietSeconds,
     ) {
         if (service.reading.unavailable) {
             Button(onClick = service::stopAfterSensorFailure) { Text(stringResource(R.string.stop_failure)) }
+        } else if (service.playing) {
+            Button(onClick = service::startLift, modifier = Modifier.heightIn(min = 56.dp).fillMaxWidth()) {
+                Text(stringResource(R.string.start_lift), fontSize = 18.sp)
+            }
         }
     }
 }
@@ -67,7 +73,8 @@ internal fun LiftTest(targetCm: Int, close: () -> Unit) {
 
 @Composable
 private fun LiftScreen(
-    title: String, targetCm: Int, reading: LiftReading, controls: @Composable () -> Unit,
+    title: String, targetCm: Int, reading: LiftReading,
+    awaitingLift: Boolean = false, quietSeconds: Int = 0, controls: @Composable () -> Unit,
 ) {
     val fraction by animateFloatAsState(
         if (reading.holding) 1f else (reading.heightCm.toFloat() / targetCm).coerceIn(0f, 1f),
@@ -92,6 +99,7 @@ private fun LiftScreen(
             stringResource(
                 when {
                     reading.unavailable -> R.string.failure
+                    awaitingLift -> R.string.quiet_hint
                     reading.complete -> R.string.test_success
                     !reading.ready -> R.string.establishing
                     reading.holding -> R.string.hold
@@ -101,8 +109,17 @@ private fun LiftScreen(
             ), fontWeight = FontWeight.SemiBold, fontSize = 22.sp,
             lineHeight = 28.sp, textAlign = TextAlign.Center
         )
-        if (!reading.unavailable) {
+        if (awaitingLift && !reading.unavailable) {
             Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.ring_goal, targetCm / 100f), textAlign = TextAlign.Center)
+        } else if (!reading.unavailable) {
+            Spacer(Modifier.height(12.dp))
+            if (quietSeconds > 0) {
+                Text(
+                    stringResource(R.string.quiet_time, quietSeconds),
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary
+                )
+            }
             Text(
                 stringResource(R.string.meters, reading.heightCm.coerceAtLeast(0) / 100f),
                 fontSize = 36.sp, lineHeight = 44.sp, color = MaterialTheme.colorScheme.primary

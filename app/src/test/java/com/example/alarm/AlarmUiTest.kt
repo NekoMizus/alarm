@@ -101,6 +101,11 @@ class AlarmUiTest {
 
             send(pressure, 8, 1000f)
             send(acceleration, 1, 0f, 0f, 11f)
+            send(pressure, 35, 999.70f)
+            ui.onNodeWithText("Start lift").assertIsDisplayed().performClick()
+            ui.onNodeWithText("Alarm resumes in 10 s").assertIsDisplayed()
+            time = maxOf(time, SystemClock.elapsedRealtimeNanos() + 300_000_000)
+            send(acceleration, 1, 0f, 0f, 11f)
             send(pressure, 10, 999.82f)
             assertEquals(0f, progress(), 0f)
             send(pressure, 8, 999.79f)

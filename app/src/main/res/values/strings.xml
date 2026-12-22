@@ -5,7 +5,7 @@
     <string name="new_alarm">New alarm</string>
     <string name="edit_alarm">Edit alarm</string>
     <string name="no_alarms">No alarms yet</string>
-    <string name="empty_detail">Set a wake-up time. When it rings, stand up and hold your phone overhead to silence it.</string>
+    <string name="empty_detail">Set a wake-up time. When it rings, tap Start lift, stand up and hold your phone overhead.</string>
     <string name="next_in">Next alarm in</string>
     <string name="next_time">%1$s at %2$s</string>
     <string name="today">Today</string>
@@ -21,7 +21,7 @@
     <string name="weekends">Weekends</string>
     <string name="switch_alarm">Alarm at %1$s</string>
     <string name="about">How it works</string>
-    <string name="about_detail">Leave your phone on your nightstand. The alarm records that height when it starts ringing.\n\nStand up, reach overhead and hold the phone above your target for two seconds. The alarm stops automatically.\n\nThe barometer measures the phone’s rise. Test your target from your usual spot and set it higher than you can reach while seated.</string>
+    <string name="about_detail">Leave your phone on your nightstand. The alarm records that height before ringing.\n\nTap Start lift to pause sound and vibration for 10 seconds. Stand up, reach overhead and hold above your target for two seconds to stop the alarm. If time runs out, it rings again and you can retry.\n\nThe barometer measures the phone’s rise. Test your target from your usual spot and set it higher than you can reach while seated.</string>
     <string name="ok">Got it</string>
     <string name="back">Back</string>
     <string name="save">Save</string>
@@ -39,7 +39,11 @@
     <string name="test_success">Target reached</string>
     <string name="test_again">Try again</string>
     <string name="done">Done</string>
-    <string name="ring_prompt">Stand up and raise your phone %1$.2f m</string>
+    <string name="ring_prompt">Open the alarm and tap Start lift to raise your phone %1$.2f m</string>
+    <string name="start_lift">Start lift</string>
+    <string name="quiet_hint">Pause sound and vibration\nfor 10 seconds</string>
+    <string name="ring_goal">Lift %1$.2f m · Hold for 2 seconds</string>
+    <string name="quiet_time">Alarm resumes in %1$d s</string>
     <string name="ring_title">Rise and shine</string>
     <string name="establishing">Keep your phone still…</string>
     <string name="raise">Stand up and reach overhead</string>

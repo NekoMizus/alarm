@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +29,14 @@ class AlarmService : Service() {
         private set
     internal var reading by mutableStateOf(LiftReading())
         private set
+    internal var playing by mutableStateOf(false)
+        private set
+    internal var quietSeconds by mutableStateOf(0)
+        private set
+    private val handler = Handler(Looper.getMainLooper())
+    private val startupTimeout = Runnable { ring() }
+    private var deadlineMs = 0L
+    private val tick = Runnable { updateCountdown() }
     private var monitor: LiftMonitor? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audio: AlarmAudio? = null
@@ -49,24 +60,71 @@ class AlarmService : Service() {
         alarm = fired.copy(liftCm = maxOf(fired.liftCm, existing?.liftCm ?: 0))
         alarms.ringing = alarm
         startForeground(1, notification())
+        active = this
         if (monitor == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:lift").apply {
                     acquire(60 * 60 * 1000L)
                 }
-            monitor = LiftMonitor(this, alarm.liftCm, alarms.baseline, { alarms.baseline = it }) {
-                reading = it
-                if (it.complete) finishRing()
-            }.also { it.start() }
+            val reference = alarms.baseline
+            monitor = LiftMonitor(this, alarm.liftCm, reference, { alarms.baseline = it }, ::onReading)
+            handler.postDelayed(startupTimeout, 1_000)
+            monitor?.start()
+            if (reference != 0f && !playing) ring()
         } else {
             monitor?.targetCm = alarm.liftCm
+            if (playing || quietSeconds > 0) ring()
         }
-        audio?.stop()
-        vibration?.stop()
+        return START_STICKY
+    }
+
+    private fun onReading(value: LiftReading) {
+        reading = value
+        if (playing) return
+        if (quietSeconds == 0 || value.unavailable || SystemClock.elapsedRealtime() >= deadlineMs) {
+            ring()
+        } else if (value.complete) {
+            finishRing()
+        }
+    }
+
+    private fun ring() {
+        handler.removeCallbacks(startupTimeout)
+        handler.removeCallbacks(tick)
+        monitor?.pause()
+        quietSeconds = 0
+        reading = LiftReading(unavailable = reading.unavailable)
+        stopOutputs()
         audio = AlarmAudio(this).also { it.play(alarm) }
         vibration = AlarmVibration(this).also { it.start(alarm.vibration) }
-        active = this
-        return START_STICKY
+        playing = true
+    }
+
+    internal fun startLift() {
+        if (active !== this || !playing || reading.unavailable) return
+        stopOutputs()
+        val now = SystemClock.elapsedRealtime()
+        deadlineMs = now + 10_000
+        monitor?.beginAttempt(alarms.baseline, now + 300)
+        updateCountdown()
+    }
+
+    private fun updateCountdown() {
+        val remaining = deadlineMs - SystemClock.elapsedRealtime()
+        if (remaining <= 0) {
+            ring()
+            return
+        }
+        quietSeconds = ((remaining + 999) / 1_000).toInt()
+        handler.postDelayed(tick, remaining - (quietSeconds - 1) * 1_000)
+    }
+
+    private fun stopOutputs() {
+        playing = false
+        audio?.stop()
+        audio = null
+        vibration?.stop()
+        vibration = null
     }
 
     private fun notification(): Notification {
@@ -106,12 +164,10 @@ class AlarmService : Service() {
 
     private fun release() {
         if (active === this) active = null
+        handler.removeCallbacksAndMessages(null)
         monitor?.stop()
         monitor = null
-        audio?.stop()
-        audio = null
-        vibration?.stop()
-        vibration = null
+        stopOutputs()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
     }

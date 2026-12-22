@@ -31,9 +31,19 @@ final class LiftDetector {
         motionMs = timeMs;
     }
 
+    static boolean validPressure(float pressure) {
+        return pressure >= 300 && pressure <= 1100;
+    }
+
+    // A slow sensor may have delivered only one clean reading before playback starts.
+    float finishBaseline() {
+        if (baseline == 0 && count > 0) baseline = median();
+        return baseline;
+    }
+
     // Return false for stale or invalid input. Never use it to advance a hold.
     boolean sample(long timeMs, float pressure, int targetCm) {
-        if (!(pressure >= 300 && pressure <= 1100) || timeMs <= lastMs) return false;
+        if (!validPressure(pressure) || timeMs <= lastMs) return false;
         if (firstMs < 0) firstMs = timeMs;
         long elapsed = timeMs - lastMs;
         if (lastMs >= 0 && elapsed > MAX_SAMPLE_GAP_MS) {
