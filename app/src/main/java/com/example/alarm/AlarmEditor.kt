@@ -155,6 +155,10 @@ internal fun AlarmEditor(
                 Spacer(Modifier.height(16.dp))
                 Level(R.string.volume, draft.volume, 1f) { onChange(draft.copy(volume = it)) }
                 Level(R.string.vibration, draft.vibration, 0f) { onChange(draft.copy(vibration = it)) }
+                Text(
+                    stringResource(R.string.preview_tip),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (draft.id != 0) {
                 TextButton(onClick = { deleting = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {

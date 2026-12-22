@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -29,7 +31,35 @@ internal class AlarmAudio(private val context: Context) {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var player: MediaPlayer? = null
     private var tone: ToneGenerator? = null
+    private var enhancer: LoudnessEnhancer? = null
     private var job: Job? = null
+
+    private fun boost(volume: Int, sessionId: Int) {
+        // Never attach to session zero (the global mix). Ramp up to +12 dB at 100%.
+        if (sessionId <= 0 || volume <= 70) return
+        try {
+            val effect = LoudnessEnhancer(sessionId)
+            enhancer = effect
+            effect.setTargetGain((volume - 70) * 40) // millibels
+            if (effect.setEnabled(true) == AudioEffect.SUCCESS) return
+        } catch (_: RuntimeException) {
+            // The device may not support this effect. Keep playing the selected sound.
+        }
+        releaseBoost()
+    }
+
+    private fun releaseBoost() {
+        enhancer?.release()
+        enhancer = null
+    }
+
+    private fun releaseSource() {
+        releaseBoost()
+        player?.release()
+        player = null
+        tone?.release()
+        tone = null
+    }
 
     fun play(alarm: Alarm, onFallback: () -> Unit = {}) {
         val sources = listOfNotNull(
@@ -37,13 +67,13 @@ internal class AlarmAudio(private val context: Context) {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         ).distinct().iterator()
         fun next() {
-            player?.release()
-            player = null
+            releaseSource()
             job?.cancel()
             if (!scope.isActive) return
             if (!sources.hasNext()) {
                 // The system alarm may itself be set to Silent.
                 tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, alarm.volume) }.getOrNull()
+                tone?.let { boost(alarm.volume, it.audioSessionId) }
                 job = scope.launch {
                     while (isActive) {
                         tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 750)
@@ -72,6 +102,7 @@ internal class AlarmAudio(private val context: Context) {
                     media.isLooping = true
                     val gain = alarm.volume / 100f
                     media.setVolume(gain, gain)
+                    boost(alarm.volume, media.audioSessionId)
                     media.setOnErrorListener { failed, _, _ ->
                         if (player === failed) {
                             onFallback()
@@ -99,21 +130,26 @@ internal class AlarmAudio(private val context: Context) {
 
     fun stop() {
         scope.cancel()
-        player?.release()
-        player = null
-        tone?.release()
-        tone = null
+        releaseSource()
     }
 }
 
 @Suppress("DEPRECATION")
 internal class AlarmVibration(context: Context) {
-    private val vibrator = context.getSystemService(Vibrator::class.java)
+    // Android cancels vibration for the whole app. A closing preview must not stop a new alarm.
+    private companion object {
+        var current: AlarmVibration? = null
+    }
+
+    private val vibrator = context.applicationContext.getSystemService(Vibrator::class.java)
 
     fun start(level: Int) {
+        current?.stop()
         if (level == 0 || !vibrator.hasVibrator()) return
-        val pulse = 80L + level * 4L
-        val timings = longArrayOf(0L, pulse, 180L, pulse, 950L)
+        // Above halfway, lengthen each pulse and shorten both gaps, even on on/off motors.
+        val extra = (level - 50).coerceAtLeast(0)
+        val pulse = 80L + level * 4L + extra * 10L
+        val timings = longArrayOf(0L, pulse, 180L - extra * 2L, pulse, 950L - extra * 15L)
         if (Build.VERSION.SDK_INT >= 26) {
             val amplitude = if (vibrator.hasAmplitudeControl()) level * 255 / 100
                             else VibrationEffect.DEFAULT_AMPLITUDE
@@ -124,7 +160,12 @@ internal class AlarmVibration(context: Context) {
         } else {
             vibrator.vibrate(timings, 0, alarmAudio)
         }
+        current = this
     }
 
-    fun stop() = vibrator.cancel()
+    fun stop() {
+        if (current !== this) return
+        vibrator.cancel()
+        current = null
+    }
 }

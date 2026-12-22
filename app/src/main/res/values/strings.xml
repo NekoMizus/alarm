@@ -57,7 +57,8 @@
     <string name="choose_file">Choose audio file</string>
     <string name="bad_audio">Can’t open this sound. Choose a different file.</string>
     <string name="fallback">Sound unavailable. Playing a fallback tone.</string>
-    <string name="preview">Preview sound</string>
+    <string name="preview">Preview sound and vibration</string>
+    <string name="preview_tip">Tap play to test sound and vibration. During the preview, use the volume buttons to adjust your phone’s alarm volume.</string>
     <string name="stop_preview">Stop preview</string>
     <string name="volume">Volume</string>
     <string name="vibration">Vibration</string>

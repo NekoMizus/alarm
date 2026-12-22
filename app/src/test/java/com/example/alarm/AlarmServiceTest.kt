@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
+import android.os.Vibrator
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,39 @@ import org.robolectric.shadows.SensorEventBuilder
 @Config(sdk = [35])
 class AlarmServiceTest {
     private val app get() = RuntimeEnvironment.getApplication() as AlarmApp
+
+    @Test @Config(sdk = [23, 35])
+    fun strongVibrationKeepsMotorOnBetweenShortPausesEvenWithoutAmplitudeControl() {
+        val motor = shadowOf(app.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        motor.setHasAmplitudeControl(false)
+        val vibration = AlarmVibration(app)
+        vibration.start(0)
+        assertFalse(motor.isVibrating)
+        vibration.start(50)
+        assertArrayEquals(longArrayOf(0, 280, 180, 280, 950), motor.pattern)
+        vibration.stop()
+        vibration.start(100)
+        assertEquals(0, motor.repeat)
+        assertArrayEquals(longArrayOf(0, 980, 80, 980, 200), motor.pattern)
+        vibration.stop()
+        assertFalse(motor.isVibrating)
+    }
+
+    @Test fun closingPreviewDoesNotCancelTheRingingAlarm() {
+        val motor = shadowOf(app.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        motor.setHasAmplitudeControl(true)
+        val preview = AlarmVibration(app)
+        val alarm = AlarmVibration(app)
+        preview.start(50)
+        alarm.start(100)
+        preview.stop()
+        assertTrue(motor.isVibrating)
+        assertArrayEquals(longArrayOf(0, 980, 80, 980, 200), motor.pattern)
+        alarm.stop()
+        assertFalse(motor.isVibrating)
+    }
 
     @Test fun deniedScheduleDoesNotSaveAnEnabledAlarm() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)

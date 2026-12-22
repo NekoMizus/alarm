@@ -14,13 +14,23 @@ label, sound, playback level, vibration level and lift target.
    shows the highest reading. Adjust the target until only the standing lift
    succeeds. The default is **1.65 m**. The range is 0.50–2.50 m in 5 cm steps.
 3. Tap **Alarm sound** to use the current system default, another phone alarm
-   tone or a document selected with the audio file picker. Preview it with
-   the play button. Playback volume scales the system alarm volume. Check
-   that your device's alarm stream is audible. Vibration strength also
-   changes pulse length for phones without amplitude control.
+   tone or a document selected with the audio file picker. Tap play to test
+   sound and vibration together for up to eight seconds. During the preview,
+   use the phone's volume buttons to adjust Android's alarm volume.
 4. Save and grant alarm and notification access when requested. Full-screen
    access lets Android open the lift screen over the lock screen. Otherwise,
    open the alarm notification to see progress.
+
+Above **70% volume**, the app requests extra gain for the selected sound,
+up to **+12 dB** at 100%. Actual loudness depends on the recording, the
+phone's alarm volume and speaker, and support for Android's loudness effect.
+Without the effect, the alarm still plays at the regular level. The app
+doesn't automatically change the system volume or unmute alarms.
+
+Above **50% vibration**, pulses get longer and pauses get shorter, even on
+phones with a single vibration strength. At 100%, the motor runs for 980 ms,
+pauses for 80 ms, runs for another 980 ms and pauses for 200 ms before
+repeating. Set vibration to **Off** for sound alone.
 
 The ringing service takes its reference from the opening barometer readings
 at alarm time. It estimates relative height from pressure and filters outliers.

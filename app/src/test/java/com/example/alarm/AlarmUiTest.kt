@@ -4,7 +4,13 @@ import android.app.AlarmManager
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Looper
 import android.os.SystemClock
+import android.os.Vibrator
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,12 +24,50 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowAudioEffect
+import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowSensor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class AlarmUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    // Robolectric's ShadowAudioEffect records the session on the API 23 native_setup signature.
+    @Test @Config(sdk = [23])
+    fun previewBoostsOnlyTheAlarmSessionAndStopsBothOutputs() {
+        val vibrator = shadowOf(ui.activity.getSystemService(Vibrator::class.java))
+        vibrator.setHasVibrator(true)
+        val volumeKeys = ui.activity.volumeControlStream
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ ->
+            player = media
+            media.audioSessionId = 42
+        }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
+        ui.onNodeWithText("Add alarm").performClick()
+        for (label in listOf("Volume", "Vibration")) {
+            ui.onNodeWithContentDescription(label).performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
+        }
+        ui.onNodeWithContentDescription("Preview sound and vibration").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Stop preview").assertIsDisplayed()
+        ui.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            player?.isPlaying == true
+        }
+        val effect = ShadowAudioEffect.getAudioEffects().single() as LoudnessEnhancer
+        assertEquals(42, shadowOf(effect).audioSession)
+        assertTrue(effect.enabled)
+        assertEquals(1200f, effect.targetGain, 0f)
+        assertEquals(AudioManager.STREAM_ALARM, ui.activity.volumeControlStream)
+        assertTrue(vibrator.isVibrating)
+        ui.onNodeWithContentDescription("Stop preview").performClick()
+        ui.waitForIdle()
+        assertFalse(vibrator.isVibrating)
+        assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
+        assertEquals(volumeKeys, ui.activity.volumeControlStream)
+    }
 
     @Test fun ringingProgressTracksHoldTimeThroughPressureNoiseAndStopsAlarm() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)

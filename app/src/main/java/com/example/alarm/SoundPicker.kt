@@ -3,9 +3,11 @@ package com.example.alarm
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -40,17 +42,28 @@ internal fun SoundPicker(alarm: Alarm, change: (Alarm) -> Unit) {
     val current by rememberUpdatedState(alarm)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     if (playing) {
-        DisposableEffect(alarm.sound, alarm.volume, lifecycle) {
-            val preview = AlarmAudio(context)
-            preview.play(alarm) { context.message(R.string.fallback) }
+        val activity = LocalActivity.current
+        DisposableEffect(activity, lifecycle) {
+            val previousStream = activity?.volumeControlStream
+            activity?.volumeControlStream = AudioManager.STREAM_ALARM
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE) playing = false
             }
             lifecycle.addObserver(observer)
             onDispose {
                 lifecycle.removeObserver(observer)
-                preview.stop()
+                if (previousStream != null) activity.volumeControlStream = previousStream
             }
+        }
+        DisposableEffect(alarm.sound, alarm.volume) {
+            val preview = AlarmAudio(context)
+            preview.play(alarm) { context.message(R.string.fallback) }
+            onDispose { preview.stop() }
+        }
+        DisposableEffect(alarm.vibration) {
+            val vibration = AlarmVibration(context)
+            vibration.start(alarm.vibration)
+            onDispose { vibration.stop() }
         }
         LaunchedEffect(Unit) {
             delay(8_000)
