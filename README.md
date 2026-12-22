@@ -23,10 +23,16 @@ label, sound, playback level, vibration level and lift target.
    open the alarm notification to see progress.
 
 The ringing service takes its reference from the opening barometer readings
-at alarm time. It estimates relative height from pressure, filters outliers,
-checks for recent motion when an accelerometer is available, and requires two
-seconds continuously above the target. Opening the app or rotating the phone
-does not reset the reference. There is no snooze or ordinary dismiss button.
+at alarm time. It estimates relative height from pressure and filters outliers.
+Reaching the full target starts a two-second hold. When an accelerometer is
+available, recent movement is checked only as the hold starts. You can then
+keep your arm still. The progress bar shows elapsed hold time.
+
+To tolerate pressure noise, the hold continues through dips of up to 12% of
+the target (at most 20 cm). Larger dips pause the timer for up to 0.6 seconds.
+Lowering the phone longer resets the timer and requires the full lift again.
+Opening the app or rotating the phone does not reset the reference during an
+alarm. There is no snooze or ordinary dismiss button.
 If alarms overlap, they share the original reference and the higher target.
 
 A barometer is required to enable alarms. If it fails to register or stops

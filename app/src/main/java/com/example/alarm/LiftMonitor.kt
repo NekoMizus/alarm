@@ -14,6 +14,7 @@ import kotlin.math.sqrt
 internal data class LiftReading(
     val ready: Boolean = false,
     val heightCm: Int = 0,
+    val holding: Boolean = false,
     val holdMs: Int = 0,
     val needsMotion: Boolean = false,
     val unavailable: Boolean = false,
@@ -64,7 +65,15 @@ internal class LiftMonitor(
         handler.postDelayed(timeout, 10_000)
         if (detector.baseline == 0f) return
         if (initial) onBaseline(detector.baseline)
-        onReading(LiftReading(true, detector.heightCm, detector.holdMs, detector.needsMotion()))
+        onReading(
+            LiftReading(
+                ready = true,
+                heightCm = detector.heightCm,
+                holding = detector.isHolding,
+                holdMs = detector.holdMs,
+                needsMotion = detector.needsMotion(),
+            )
+        )
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit

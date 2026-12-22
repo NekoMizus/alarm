@@ -43,7 +43,8 @@
     <string name="ring_title">Rise and shine</string>
     <string name="establishing">Keep your phone still…</string>
     <string name="raise">Stand up and reach overhead</string>
-    <string name="hold">Hold for two seconds…</string>
+    <string name="hold">Keep it raised…</string>
+    <string name="hold_time">Hold time · %1$.1f / %2$d s</string>
     <string name="move">Move your phone overhead</string>
     <string name="peak">Highest reading · %1$.2f m</string>
     <string name="lift_goal">of %1$.2f m</string>

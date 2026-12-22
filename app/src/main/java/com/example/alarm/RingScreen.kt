@@ -70,7 +70,8 @@ private fun LiftScreen(
     title: String, targetCm: Int, reading: LiftReading, controls: @Composable () -> Unit,
 ) {
     val fraction by animateFloatAsState(
-        (reading.heightCm.toFloat() / targetCm).coerceIn(0f, 1f), label = "sunrise"
+        if (reading.holding) 1f else (reading.heightCm.toFloat() / targetCm).coerceIn(0f, 1f),
+        label = "sunrise"
     )
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -93,8 +94,8 @@ private fun LiftScreen(
                     reading.unavailable -> R.string.failure
                     reading.complete -> R.string.test_success
                     !reading.ready -> R.string.establishing
+                    reading.holding -> R.string.hold
                     reading.heightCm >= targetCm && reading.needsMotion -> R.string.move
-                    reading.heightCm >= targetCm -> R.string.hold
                     else -> R.string.raise
                 }
             ), fontWeight = FontWeight.SemiBold, fontSize = 22.sp,
@@ -108,8 +109,13 @@ private fun LiftScreen(
             )
             Text(stringResource(R.string.lift_goal, targetCm / 100f))
             Spacer(Modifier.height(18.dp))
+            Text(
+                stringResource(R.string.hold_time, reading.holdMs / 1000f, LiftDetector.HOLD_MS / 1000),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
             LinearProgressIndicator(
-                progress = { if (reading.heightCm >= targetCm) reading.holdMs.toFloat() / LiftDetector.HOLD_MS else fraction },
+                progress = { reading.holdMs.toFloat() / LiftDetector.HOLD_MS },
                 modifier = Modifier.fillMaxWidth().height(10.dp)
             )
         }

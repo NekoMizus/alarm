@@ -7,13 +7,17 @@ final class LiftDetector {
     static final int HOLD_MS = 2_000;
     private static final int BASELINE_MS = 500;
     private static final int MOTION_WINDOW_MS = 12_000;
+    private static final int MAX_SAMPLE_GAP_MS = 1_500;
+    private static final int DIP_GRACE_MS = 600;
     private final boolean requireMotion;
     private final float[] samples = new float[7];
     private int count;
     private int cursor;
     private long firstMs = -1;
     private long lastMs = -1;
-    private long highSince = -1;
+    private int heldTargetCm;
+    private int holdMs;
+    private long dipSince = -1;
     private long motionMs = -1;
     private float baseline;
     private int heightCm;
@@ -31,8 +35,9 @@ final class LiftDetector {
     boolean sample(long timeMs, float pressure, int targetCm) {
         if (!(pressure >= 300 && pressure <= 1100) || timeMs <= lastMs) return false;
         if (firstMs < 0) firstMs = timeMs;
-        if (lastMs >= 0 && timeMs - lastMs > 1_500) {
-            highSince = -1;
+        long elapsed = timeMs - lastMs;
+        if (lastMs >= 0 && elapsed > MAX_SAMPLE_GAP_MS) {
+            resetHold();
             if (baseline != 0) count = cursor = 0;
         }
         lastMs = timeMs;
@@ -57,9 +62,36 @@ final class LiftDetector {
         double filtered = sum / (count - 2 * trim);
         heightCm = (int) Math.round(4_433_000 * (1 - Math.pow(filtered / baseline, 1 / 5.255)));
 
-        if (needsMotion() || heightCm < targetCm || count < 3) highSince = -1;
-        else if (highSince < 0) highSince = timeMs;
+        updateHold(targetCm, elapsed);
         return true;
+    }
+
+    private void updateHold(int targetCm, long elapsed) {
+        if (heldTargetCm != targetCm || (dipSince >= 0 && lastMs - dipSince > DIP_GRACE_MS)) {
+            resetHold();
+        }
+        if (!isHolding()) {
+            // Require the full lift and recent pickup only on entry. Holding still is expected.
+            if (count >= 3 && heightCm >= targetCm && !needsMotion()) heldTargetCm = targetCm;
+            return;
+        }
+
+        // Pressure jitter near the threshold should not keep restarting an overhead hold.
+        int toleranceCm = Math.min(20, Math.round(targetCm * 0.12f));
+        if (heightCm < targetCm - toleranceCm) {
+            if (dipSince < 0) dipSince = lastMs;
+        } else if (dipSince >= 0) {
+            // Resume after a brief larger dip without counting the time spent below the band.
+            dipSince = -1;
+        } else {
+            holdMs = (int) Math.min(HOLD_MS, holdMs + elapsed);
+        }
+    }
+
+    private void resetHold() {
+        heldTargetCm = 0;
+        holdMs = 0;
+        dipSince = -1;
     }
 
     private float median() {
@@ -69,12 +101,11 @@ final class LiftDetector {
     }
 
     boolean needsMotion() {
-        return requireMotion && (motionMs < 0 || lastMs - motionMs > MOTION_WINDOW_MS);
+        return !isHolding() && requireMotion && (motionMs < 0 || lastMs - motionMs > MOTION_WINDOW_MS);
     }
 
     float getBaseline() { return baseline; }
     int getHeightCm() { return heightCm; }
-    int getHoldMs() {
-        return highSince < 0 ? 0 : (int) Math.min(HOLD_MS, lastMs - highSince);
-    }
+    boolean isHolding() { return heldTargetCm != 0; }
+    int getHoldMs() { return holdMs; }
 }
