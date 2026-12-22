@@ -135,4 +135,62 @@ class LiftDetectorTest {
         assertTrue(detector.needsMotion())
         assertEquals(0, detector.holdMs)
     }
+
+    @Test fun speakerBurstsAndAlternatingNoiseDoNotDefeatTheLiftAtDifferentRates() {
+        for (period in listOf(40L, 50L, 100L)) {
+            val lift = LiftDetector(1000f, true)
+            lift.onMotion(0)
+            var timestamp = 0L
+            fun noisySecond(center: Float) {
+                repeat((1000 / period).toInt()) { index ->
+                    // A short one-sided pressure burst and oscillation around the true height.
+                    val noise = when {
+                        index < 200 / period -> -0.6f
+                        index % 2 == 0 -> 0.035f
+                        else -> -0.035f
+                    }
+                    lift.sample(timestamp, center + noise, 165)
+                    timestamp += period
+                }
+            }
+            repeat(4) { noisySecond(1000f) }
+            assertTrue(lift.heightCm in -15..15)
+            assertEquals(0, lift.holdMs)
+            repeat(4) { noisySecond(999.75f) }
+            assertEquals(LiftDetector.HOLD_MS, lift.holdMs)
+            assertTrue(lift.heightCm in 195..225)
+        }
+    }
+
+    @Test fun briefMotorShockAndOscillationAreNotPickupButSustainedLiftIs() {
+        feed(1000f, 7)
+        repeat(300) {
+            val side = if (it % 2 == 0) 5f else -5f
+            val vertical = if (it == 40) 30f else 9.8f + side
+            detector.acceleration(time, side, 0f, vertical)
+            if (it % 4 == 0) detector.sample(time, 999.70f, 165)
+            time += 10
+        }
+        assertTrue(detector.needsMotion())
+        assertEquals(0, detector.holdMs)
+        repeat(40) {
+            val side = if (it % 2 == 0) 2f else -2f
+            detector.acceleration(time, side, 0f, 11.5f + side)
+            time += 10
+        }
+        feed(999.75f, 30)
+        assertEquals(LiftDetector.HOLD_MS, detector.holdMs)
+    }
+
+    @Test fun alternatingPressureDoesNotStallARealHoldOrFlickerByHalfAMeter() {
+        val lift = LiftDetector(1000f, true)
+        lift.onMotion(0)
+        repeat(100) { index ->
+            val center = if (index < 20) 1000f else 999.80f
+            val wave = if (index % 2 == 0) 0.5f else -0.5f
+            lift.sample(index * 40L, center + wave, 165)
+            if (index > 50) assertTrue("height = ${lift.heightCm}", lift.heightCm in 160..178)
+        }
+        assertEquals(LiftDetector.HOLD_MS, lift.holdMs)
+    }
 }

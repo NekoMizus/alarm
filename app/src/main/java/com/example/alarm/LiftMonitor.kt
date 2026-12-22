@@ -8,8 +8,6 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import kotlin.math.abs
-import kotlin.math.sqrt
 
 internal data class LiftReading(
     val ready: Boolean = false,
@@ -30,73 +28,61 @@ internal class LiftMonitor(
     var targetCm: Int,
     private val baseline: Float = 0f,
     private val onBaseline: (Float) -> Unit = {},
+    private val onPlaybackReady: () -> Unit,
     private val onReading: (LiftReading) -> Unit,
 ) : SensorEventListener {
     private val manager = context.getSystemService(SensorManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private var timedOut = false
-    private val timeout = Runnable {
-        timedOut = true
-        onReading(LiftReading(unavailable = true))
-    }
-    private var detector: LiftDetector? = null
-    private var requireMotion = false
-    private var lastPressureMs = -1L
+    private val timeout = Runnable { onReading(LiftReading(unavailable = true)) }
+    private lateinit var detector: LiftDetector
     private var startMs = 0L
+    private var waiting = true
+
+    // Capture a clean reference before playback, but never let a slow sensor delay the alarm.
+    private val startupTimeout = Runnable {
+        val reference = detector.finishBaseline()
+        if (reference != 0f) onBaseline(reference)
+        beginPlayback()
+    }
+
+    private fun beginPlayback() {
+        if (!waiting) return
+        waiting = false
+        handler.removeCallbacks(startupTimeout)
+        onPlaybackReady()
+    }
 
     fun start() {
         startMs = SystemClock.elapsedRealtime()
         val pressure = manager.getDefaultSensor(Sensor.TYPE_PRESSURE)
-        if (pressure == null || !manager.registerListener(this, pressure, 100_000)) {
+        if (pressure == null || !manager.registerListener(this, pressure, 40_000)) {
             timeout.run()
+            beginPlayback()
             return
         }
         val motion = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        requireMotion = motion != null && manager.registerListener(this, motion, 50_000)
-        detector = LiftDetector(baseline, requireMotion)
+        detector = LiftDetector(baseline, motion != null && manager.registerListener(this, motion, 10_000))
         handler.postDelayed(timeout, 10_000)
-    }
-
-    // While the alarm plays, watch for sensor failure without measuring a lift.
-    fun pause() {
-        val current = detector ?: return
-        detector = null
-        if (current.baseline == 0f) {
-            val reference = current.finishBaseline()
-            if (reference != 0f) onBaseline(reference)
-        }
-    }
-
-    fun beginAttempt(reference: Float, settledAtMs: Long) {
-        startMs = settledAtMs
-        detector = LiftDetector(reference, requireMotion)
+        if (baseline != 0f) beginPlayback() else handler.postDelayed(startupTimeout, 1_000)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         val time = event.timestamp / 1_000_000
         if (time < startMs) return
         val values = event.values
-        val detector = detector
         if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
-            if (detector == null) return
-            val a = sqrt(values[0] * values[0] + values[1] * values[1] + values[2] * values[2])
-            if (abs(a - SensorManager.GRAVITY_EARTH) > 0.65f) detector.onMotion(time)
-            return
-        }
-        if (time <= lastPressureMs || !LiftDetector.validPressure(values[0])) return
-        lastPressureMs = time
-        handler.removeCallbacks(timeout)
-        handler.postDelayed(timeout, 10_000)
-        val recovered = timedOut
-        timedOut = false
-        if (detector == null) {
-            if (recovered) onReading(LiftReading())
+            detector.acceleration(time, values[0], values[1], values[2])
             return
         }
         val initial = detector.baseline == 0f
         if (!detector.sample(time, values[0], targetCm)) return
+        handler.removeCallbacks(timeout)
+        handler.postDelayed(timeout, 10_000)
         if (detector.baseline == 0f) return
-        if (initial) onBaseline(detector.baseline)
+        if (initial) {
+            onBaseline(detector.baseline)
+            beginPlayback()
+        }
         onReading(
             LiftReading(
                 ready = true,
@@ -113,6 +99,6 @@ internal class LiftMonitor(
     fun stop() {
         startMs = Long.MAX_VALUE
         manager.unregisterListener(this)
-        handler.removeCallbacks(timeout)
+        handler.removeCallbacksAndMessages(null)
     }
 }

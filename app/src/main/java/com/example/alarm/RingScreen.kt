@@ -5,8 +5,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.util.Date
 
 @Composable
@@ -26,36 +31,61 @@ internal fun RingScreen(service: AlarmService) {
         title = alarm.label.ifBlank { stringResource(R.string.ring_title) },
         targetCm = alarm.liftCm,
         reading = service.reading,
-        awaitingLift = service.playing,
-        quietSeconds = service.quietSeconds,
     ) {
         if (service.reading.unavailable) {
             Button(onClick = service::stopAfterSensorFailure) { Text(stringResource(R.string.stop_failure)) }
-        } else if (service.playing) {
-            Button(onClick = service::startLift, modifier = Modifier.heightIn(min = 56.dp).fillMaxWidth()) {
-                Text(stringResource(R.string.start_lift), fontSize = 18.sp)
-            }
         }
     }
 }
 
 @Composable
-internal fun LiftTest(targetCm: Int, close: () -> Unit) {
+internal fun LiftTest(alarm: Alarm, silent: Boolean, close: () -> Unit) {
     val context = LocalContext.current
-    var reading by remember { mutableStateOf(LiftReading()) }
+    var sound by rememberSaveable { mutableStateOf(!silent) }
+    var vibration by rememberSaveable { mutableStateOf(!silent && alarm.vibration > 0) }
     var attempt by remember { mutableIntStateOf(0) }
+    var reading by remember(attempt) { mutableStateOf(LiftReading()) }
     var peakCm by remember(attempt) { mutableIntStateOf(0) }
-    DisposableEffect(attempt) {
-        val monitor = LiftMonitor(context, targetCm) {
-            if (!reading.complete) {
-                reading = it
-                peakCm = maxOf(peakCm, it.heightCm)
+    var ready by remember(attempt) { mutableStateOf(false) }
+    if (!reading.complete && !reading.unavailable) {
+        LifecycleResumeEffect(attempt) {
+            reading = LiftReading()
+            peakCm = 0
+            val monitor = LiftMonitor(context, alarm.liftCm, onPlaybackReady = { ready = true }) {
+                if (!reading.complete) {
+                    reading = it
+                    peakCm = maxOf(peakCm, it.heightCm)
+                }
+            }
+            monitor.start()
+            onPauseOrDispose {
+                monitor.stop()
+                ready = false
             }
         }
-        monitor.start()
-        onDispose { monitor.stop() }
+        if (ready && sound) {
+            LifecycleResumeEffect(attempt) {
+                val audio = AlarmAudio(context)
+                if (AlarmService.active == null) audio.play(alarm) { context.message(R.string.fallback) }
+                onPauseOrDispose { audio.stop() }
+            }
+        }
+        if (ready && vibration) {
+            LifecycleResumeEffect(attempt) {
+                val motor = AlarmVibration(context)
+                if (AlarmService.active == null) motor.start(alarm.vibration)
+                onPauseOrDispose { motor.stop() }
+            }
+        }
     }
-    LiftScreen(stringResource(R.string.test_title), targetCm, reading) {
+    LiftScreen(stringResource(R.string.test_title), alarm.liftCm, reading, testControls = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TestToggle(stringResource(R.string.test_sound), sound) { sound = !sound }
+            TestToggle(stringResource(R.string.vibration), vibration, alarm.vibration > 0) {
+                vibration = !vibration
+            }
+        }
+    }) {
         if (peakCm > 0) {
             Text(
                 stringResource(R.string.peak, peakCm / 100f), Modifier.padding(bottom = 10.dp),
@@ -63,7 +93,7 @@ internal fun LiftTest(targetCm: Int, close: () -> Unit) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { reading = LiftReading(); attempt++ }) {
+            OutlinedButton(onClick = { attempt++ }) {
                 Text(stringResource(R.string.test_again))
             }
             Button(onClick = close) { Text(stringResource(R.string.done)) }
@@ -72,9 +102,19 @@ internal fun LiftTest(targetCm: Int, close: () -> Unit) {
 }
 
 @Composable
+private fun TestToggle(label: String, selected: Boolean, enabled: Boolean = true, toggle: () -> Unit) {
+    FilterChip(
+        selected = selected, enabled = enabled, onClick = toggle, label = { Text(label) },
+        leadingIcon = {
+            Icon(if (selected) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(18.dp))
+        }
+    )
+}
+
+@Composable
 private fun LiftScreen(
     title: String, targetCm: Int, reading: LiftReading,
-    awaitingLift: Boolean = false, quietSeconds: Int = 0, controls: @Composable () -> Unit,
+    testControls: (@Composable () -> Unit)? = null, controls: @Composable () -> Unit,
 ) {
     val fraction by animateFloatAsState(
         if (reading.holding) 1f else (reading.heightCm.toFloat() / targetCm).coerceIn(0f, 1f),
@@ -85,13 +125,21 @@ private fun LiftScreen(
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(title, fontWeight = FontWeight.Medium, fontSize = 20.sp, textAlign = TextAlign.Center)
-        Text(
-            DateFormat.getTimeFormat(LocalContext.current).format(Date(currentMillis())),
-            fontWeight = FontWeight.Bold, fontSize = 48.sp, letterSpacing = (-2).sp, lineHeight = 62.sp
-        )
-        Spacer(Modifier.height(26.dp))
+        if (testControls == null) {
+            Text(
+                DateFormat.getTimeFormat(LocalContext.current).format(Date(currentMillis())),
+                fontWeight = FontWeight.Bold, fontSize = 48.sp, letterSpacing = (-2).sp, lineHeight = 62.sp
+            )
+            Spacer(Modifier.height(26.dp))
+        } else {
+            Spacer(Modifier.height(8.dp))
+            testControls()
+            Spacer(Modifier.height(12.dp))
+        }
         val artHeight = with(LocalDensity.current) {
-            (LocalWindowInfo.current.containerSize.height.toDp() * .25f).coerceIn(120.dp, 230.dp)
+            val height = LocalWindowInfo.current.containerSize.height.toDp()
+            if (testControls == null) (height * .25f).coerceIn(120.dp, 230.dp)
+            else (height - 480.dp).coerceIn(80.dp, 200.dp)
         }
         Daybreak(Modifier.fillMaxWidth().height(artHeight), centered = true, rise = fraction)
         Spacer(Modifier.height(24.dp))
@@ -99,7 +147,6 @@ private fun LiftScreen(
             stringResource(
                 when {
                     reading.unavailable -> R.string.failure
-                    awaitingLift -> R.string.quiet_hint
                     reading.complete -> R.string.test_success
                     !reading.ready -> R.string.establishing
                     reading.holding -> R.string.hold
@@ -109,17 +156,8 @@ private fun LiftScreen(
             ), fontWeight = FontWeight.SemiBold, fontSize = 22.sp,
             lineHeight = 28.sp, textAlign = TextAlign.Center
         )
-        if (awaitingLift && !reading.unavailable) {
+        if (!reading.unavailable) {
             Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.ring_goal, targetCm / 100f), textAlign = TextAlign.Center)
-        } else if (!reading.unavailable) {
-            Spacer(Modifier.height(12.dp))
-            if (quietSeconds > 0) {
-                Text(
-                    stringResource(R.string.quiet_time, quietSeconds),
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary
-                )
-            }
             Text(
                 stringResource(R.string.meters, reading.heightCm.coerceAtLeast(0) / 100f),
                 fontSize = 36.sp, lineHeight = 44.sp, color = MaterialTheme.colorScheme.primary

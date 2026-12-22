@@ -39,12 +39,13 @@ internal fun AlarmEditor(
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
+    var silentTest by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scroll = rememberScrollState()
 
     if (testing) {
         BackHandler { testing = false }
-        LiftTest(draft.liftCm) { testing = false }
+        LiftTest(draft, silentTest) { testing = false }
         return
     }
     if (deleting) {
@@ -147,7 +148,14 @@ internal fun AlarmEditor(
                 )
                 if (hasSensor) {
                     Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(onClick = { testing = true }) { Text(stringResource(R.string.test_lift)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { silentTest = false; testing = true }) {
+                            Text(stringResource(R.string.test_lift))
+                        }
+                        TextButton(onClick = { silentTest = true; testing = true }) {
+                            Text(stringResource(R.string.silent_test))
+                        }
+                    }
                 }
             }
             Section {

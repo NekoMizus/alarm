@@ -9,17 +9,23 @@ label, sound, playback level, vibration level and lift target.
 1. Leave the phone on the surface where it will rest overnight. Tap **Add
    alarm**, then tap the time to change it. Leaving all days unselected makes
    the alarm ring once.
-2. Start **Test lift** with the phone still in that spot. Try your highest
-   seated reach, then try standing with the phone overhead. The silent test
-   shows the highest reading. Adjust the target until only the standing lift
-   succeeds. The default is **1.65 m**. The range is 0.50–2.50 m in 5 cm steps.
-3. Tap **Alarm sound** to use the current system default, another phone alarm
+2. Tap **Alarm sound** to use the current system default, another phone alarm
    tone or a document selected with the audio file picker. Tap play to test
    sound and vibration together for up to eight seconds. During the preview,
    use the phone's volume buttons to adjust Android's alarm volume.
+3. Start **Test lift** from the nightstand. The test uses the selected sound,
+   volume, vibration and lift target, including unsaved changes. Try your
+   highest seated reach, then stand and reach overhead. Adjust the target
+   until only the standing lift succeeds. The default is **1.65 m**. The range
+   is 0.50–2.50 m in 5 cm steps.
 4. Save and grant alarm and notification access when requested. Full-screen
    access lets Android open the lift screen over the lock screen. Otherwise,
    open the alarm notification to see progress.
+
+Choose **Silent test** to start with both outputs off. During either test,
+tap **Sound** and **Vibration** independently to compare readings. These
+controls only affect the test. The highest reading stays visible after
+success. Return the phone to the nightstand before tapping **Try again**.
 
 Above **70% volume**, the app requests extra gain for the selected sound,
 up to **+12 dB** at 100%. Actual loudness depends on the recording, the
@@ -34,17 +40,19 @@ repeating. Set vibration to **Off** for sound alone.
 
 ## Stop a ringing alarm
 
-Tap **Start lift** on the alarm screen to pause sound and vibration for
-10 seconds. Wait for the prompt to raise your phone, then stand up and
-hold it overhead. If the countdown expires, the alarm rings again.
-Tap **Start lift** to retry from the same original height.
+Stand up and raise the phone overhead. Sound and vibration continue
+throughout the lift and the two-second hold. You can complete the lift
+with the screen locked.
 
 The service records the bedside pressure before starting sound and vibration,
-waiting at most one second. While ringing, it checks sensor availability but
-ignores lift progress. Each attempt discards the first 300 milliseconds of
-readings to let the phone settle. If the sensor provided no initial reading,
-leave the phone on the nightstand until the prompt to raise it appears.
-The app estimates relative height from pressure and filters outliers.
+waiting at most one second. Both the alarm and lift test estimate relative
+height from pressure. Phone speakers can [disturb barometer readings](https://link.springer.com/article/10.1186/s42400-025-00401-5).
+The app adapts [B-Loc’s one-second smoothing approach](https://taogu.site/pub/paper/B-Loc-%20Scalable%20Floor%20Localization%20using%20Barometer%20on%20Smartphone%20MASS2014.pdf)
+by trimming pressure extremes and averaging the remaining readings over a
+trailing second. This adds a short delay to the height display.
+To reduce motion triggers from vibration, it averages accelerometer readings
+along each axis and looks for sustained acceleration or deceleration.
+
 Reaching the full target starts a two-second hold. When an accelerometer is
 available, recent movement is checked only as the hold starts. You can then
 keep your arm still. The progress bar shows elapsed hold time.
@@ -89,8 +97,7 @@ version is API 23. The application ID remains `com.example.alarm`.
 The standard debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
 The JVM suite uses deterministic pressure traces and Robolectric for service,
 scheduling and Compose interactions. For a device check, schedule an alarm
-a few minutes ahead, lock the screen and verify sound and vibration.
-Tap **Start lift**, try a short lift and let the countdown expire. Check
-that ringing resumes, then retry and sustain the full lift. Compare readings
-with the silent lift test. Repeat after a reboot and with a selected audio
-document.
+a few minutes ahead and lock the screen. Verify the alarm keeps ringing
+while stationary, during a partial lift and through the hold until success.
+Compare against **Test lift** with both outputs, each one alone and both
+muted. Repeat after a reboot and with a selected audio document.

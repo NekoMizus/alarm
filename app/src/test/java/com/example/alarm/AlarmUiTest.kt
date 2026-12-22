@@ -100,12 +100,15 @@ class AlarmUiTest {
                 .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
 
             send(pressure, 8, 1000f)
+            ui.onNodeWithText("Start lift").assertDoesNotExist()
+            ui.onNodeWithText("Sound").assertDoesNotExist()
+            ui.onNodeWithText("Vibration").assertDoesNotExist()
+            ui.onNodeWithText("Stop alarm").assertDoesNotExist()
             send(acceleration, 1, 0f, 0f, 11f)
             send(pressure, 35, 999.70f)
-            ui.onNodeWithText("Start lift").assertIsDisplayed().performClick()
-            ui.onNodeWithText("Alarm resumes in 10 s").assertIsDisplayed()
-            time = maxOf(time, SystemClock.elapsedRealtimeNanos() + 300_000_000)
-            send(acceleration, 1, 0f, 0f, 11f)
+            assertEquals(0f, progress(), 0f)
+            send(pressure, 12, 1000f)
+            send(acceleration, 4, 0f, 0f, 11f)
             send(pressure, 10, 999.82f)
             assertEquals(0f, progress(), 0f)
             send(pressure, 8, 999.79f)
@@ -117,6 +120,139 @@ class AlarmUiTest {
             send(pressure, 8, 999.79f)
             send(pressure, 8, 999.82f)
             ui.onNodeWithText("All alarms are off").assertIsDisplayed()
+            assertNull(AlarmService.active)
+            assertTrue(sensors.listeners.isEmpty())
+        } finally {
+            service.destroy()
+        }
+    }
+
+    @Test fun liftTestPlaysDraftSettingsAndCanMuteEachOutputWithoutResettingHeight() {
+        val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
+        val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
+        sensors.addSensor(pressure)
+        val motor = shadowOf(ui.activity.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
+        val alarm = Alarm(enabled = false, label = "Trial", sound = "content://test/song", soundName = "Song")
+        ui.runOnIdle { ui.activity.alarms.save(alarm) }
+        ui.onNodeWithText("Trial").performClick()
+        for ((label, level) in listOf("Volume" to 60f, "Vibration" to 100f)) {
+            ui.onNodeWithContentDescription(label).performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(level) }
+        }
+        var time = SystemClock.elapsedRealtimeNanos()
+        fun feed(hpa: Float, count: Int) = ui.runOnIdle {
+            time = maxOf(time, SystemClock.elapsedRealtimeNanos())
+            repeat(count) {
+                time += 100_000_000
+                sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(pressure)
+                    .setTimestamp(time).setValues(floatArrayOf(hpa)).build())
+            }
+        }
+        fun waitForPlayback() = ui.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            player?.isPlaying == true
+        }
+        ui.onNodeWithText("Test lift").performScrollTo().performClick()
+        assertFalse(motor.isVibrating)
+        feed(1000f, 8)
+        waitForPlayback()
+        val first = checkNotNull(player)
+        assertEquals(alarm.sound, shadowOf(first).sourceUri.toString())
+        assertEquals(.60f, shadowOf(first).leftVolume, .001f)
+        assertTrue(motor.isVibrating)
+        assertArrayEquals(longArrayOf(0, 980, 80, 980, 200), motor.pattern)
+        feed(999.84f, 12)
+        ui.onNodeWithText("Vibration").performClick()
+        ui.waitForIdle()
+        assertFalse(motor.isVibrating)
+        assertTrue(first.isPlaying)
+        ui.onNodeWithText("Sound").performClick()
+        ui.waitForIdle()
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(first).state)
+        ui.onNodeWithText("Vibration").performClick()
+        ui.waitForIdle()
+        assertTrue(motor.isVibrating)
+        ui.onNodeWithText("Sound").performClick()
+        waitForPlayback()
+        feed(999.75f, 32)
+        ui.onNodeWithText("Target reached").assertIsDisplayed()
+        assertFalse(motor.isVibrating)
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(player!!).state)
+        assertTrue(sensors.listeners.isEmpty())
+        ui.onNodeWithText("Try again").performClick()
+        feed(1001f, 8)
+        waitForPlayback()
+        ui.onNodeWithText("Done").performClick()
+        ui.waitForIdle()
+        assertFalse(motor.isVibrating)
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(player!!).state)
+        player = null
+        ui.onNodeWithText("Silent test").performScrollTo().performClick()
+        feed(1000f, 8)
+        ui.waitForIdle()
+        assertNull(player)
+        assertFalse(motor.isVibrating)
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Save").performClick()
+        val saved = ui.activity.alarms.items.single()
+        assertEquals(60, saved.volume)
+        assertEquals(100, saved.vibration)
+        assertNull(ui.activity.alarms.ringing)
+        assertEquals(0f, ui.activity.alarms.baseline, 0f)
+    }
+
+    @Test fun scheduledAlarmTakesOverFromLiftTestWithoutLosingSoundOrVibration() {
+        val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
+        val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
+        sensors.addSensor(pressure)
+        val motor = shadowOf(ui.activity.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
+        ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Test lift").performScrollTo().performClick()
+        var time = SystemClock.elapsedRealtimeNanos()
+        fun send(hpa: Float, count: Int) = ui.runOnIdle {
+            time = maxOf(time, SystemClock.elapsedRealtimeNanos())
+            repeat(count) {
+                time += 100_000_000
+                sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(pressure)
+                    .setTimestamp(time).setValues(floatArrayOf(hpa)).build())
+            }
+        }
+        send(1000f, 8)
+        ui.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            player?.isPlaying == true
+        }
+        val trial = checkNotNull(player)
+        val service = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            ui.runOnIdle {
+                ui.activity.alarms.ringing = Alarm(label = "Wake up", vibration = 100)
+                ui.activity.alarms.baseline = 1000f
+                service.get().onStartCommand(null, 0, 1)
+            }
+            ui.onNodeWithText("Wake up").assertIsDisplayed()
+            ui.onNodeWithText("Done").assertDoesNotExist()
+            ui.onNodeWithText("Sound").assertDoesNotExist()
+            ui.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                trial !== player && player?.isPlaying == true
+            }
+            assertEquals(ShadowMediaPlayer.State.END, shadowOf(trial).state)
+            send(999.75f, 15)
+            assertTrue(service.get().reading.holding)
+            assertTrue(motor.isVibrating)
+            assertTrue(player!!.isPlaying)
+            send(999.75f, 15)
+            assertFalse(motor.isVibrating)
+            assertEquals(ShadowMediaPlayer.State.END, shadowOf(player!!).state)
             assertNull(AlarmService.active)
             assertTrue(sensors.listeners.isEmpty())
         } finally {
