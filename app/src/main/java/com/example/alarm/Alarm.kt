@@ -3,7 +3,7 @@ package com.example.alarm
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDateTime
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -46,6 +46,8 @@ internal data class PuzzleTiming(
     }
 }
 
+internal enum class TodayAction { Dismiss, Undo }
+
 internal data class Alarm(
     val id: Int = 0,
     val hour: Int = 7,
@@ -61,6 +63,7 @@ internal data class Alarm(
     val due: Long = 0L,
     val liftEnabled: Boolean = false,
     val timing: PuzzleTiming = PuzzleTiming(),
+    val dismissedOn: LocalDate? = null,
 ) {
     init {
         require(hour in 0..23 && minute in 0..59 && days in 0..127)
@@ -71,13 +74,27 @@ internal data class Alarm(
 
     fun repeatsOn(day: DayOfWeek) = days and day.bit != 0
 
+    private fun triggerOn(date: LocalDate, zone: ZoneId) =
+        date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+
+    fun todayAction(now: Long, zone: ZoneId = ZoneId.systemDefault()): TodayAction? {
+        val today = now.localDate(zone)
+        return when {
+            dismissedOn == today && triggerOn(today, zone) > now -> TodayAction.Undo
+            enabled && due > now && due.localDate(zone) == today -> TodayAction.Dismiss
+            else -> null
+        }
+    }
+
     // Resolve each date in local time so DST changes do not shift later alarms.
     fun nextAfter(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        for (offset in 0L..7L) {
+        val today = now.localDate(zone)
+        // Allow a second week if the clock moved back before a dismissed weekly alarm.
+        for (offset in 0L..14L) {
             val date = today.plusDays(offset)
+            if (date == dismissedOn) continue
             if (days != 0 && !repeatsOn(date.dayOfWeek)) continue
-            val trigger = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+            val trigger = triggerOn(date, zone)
             if (trigger > now) return trigger
         }
         error("No matching day")
@@ -89,6 +106,7 @@ internal data class Alarm(
         .put("volume", volume).put("vibration", vibration).put("enabled", enabled).put("due", due)
         .put("liftEnabled", liftEnabled)
         .put("timing", timing.encode())
+        .put("dismissedOn", dismissedOn?.toString())
 
     companion object {
         const val DEFAULT_LIFT = 165
@@ -102,8 +120,12 @@ internal data class Alarm(
             json.getBoolean("enabled"), json.getLong("due"),
             json.optBoolean("liftEnabled", true), // Older alarms were configured for lift.
             PuzzleTiming.decode(json.optJSONObject("timing")),
+            json.optString("dismissedOn").takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },
         )
     }
 }
 
 internal val DayOfWeek.bit get() = 1 shl (value - 1)
+
+internal fun Long.localDate(zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+    Instant.ofEpochMilli(this).atZone(zone).toLocalDate()

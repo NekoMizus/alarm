@@ -33,6 +33,17 @@ phones with a single vibration strength. At 100%, the motor runs for 980 ms,
 pauses for 80 ms, runs for another 980 ms and pauses for 200 ms before
 repeating. Set vibration to **Off** for sound alone.
 
+## Skip an alarm today
+
+Already awake? On the **Alarms** screen, tap **Dismiss today** on each
+alarm you want to skip. The button appears only for alarms still due today.
+Repeating alarms stay on for their next scheduled day. Dismissing a one-time
+alarm cancels its only ring.
+
+Tap **Undo** before the original alarm time to restore it. Changing the time
+or repeat days, or switching the alarm off and back on, clears the dismissal.
+Once an alarm starts ringing, complete its wake-up challenge to stop it.
+
 ## Stop a ringing alarm
 
 Fill either play bar. Sound and vibration continue until the move that
@@ -101,7 +112,7 @@ To tolerate pressure noise, the hold continues through dips of up to 12% of
 the target (at most 20 cm). Larger dips pause the timer for up to 0.6 seconds.
 Lowering the phone longer resets the timer and requires the full lift again.
 Opening the app or rotating the phone does not reset the reference during an
-alarm. There is no snooze or ordinary dismiss button.
+alarm. There is no snooze or dismiss button while the alarm is ringing.
 Overlapping lift alarms share the original reference and the higher target.
 
 The sensor measures the phone, so posture cannot be guaranteed. Pressure

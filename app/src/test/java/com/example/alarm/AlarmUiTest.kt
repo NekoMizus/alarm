@@ -10,6 +10,9 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Vibrator
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.TimeZone
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -390,6 +393,33 @@ class AlarmUiTest {
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithText("Keep me").assertIsDisplayed()
         assertTrue(ui.activity.alarms.items.isEmpty())
+    }
+
+    @Test @Config(sdk = [23, 35])
+    fun dismissTodayKeepsRepeatOnAndCanBeUndoneAfterRecreation() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val originalZone = TimeZone.getDefault()
+        try {
+            // Keep the local clock in the morning even when the suite runs near midnight.
+            val utcHour = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(ZoneOffset.UTC).hour
+            TimeZone.setDefault(TimeZone.getTimeZone(if (utcHour < 12) "UTC" else "GMT+12"))
+            ui.activityRule.scenario.recreate()
+            val store = ui.activity.alarms
+            ui.runOnIdle { store.save(Alarm(hour = 13, days = 127)) }
+            val original = store.items.single()
+            ui.onNodeWithText("Dismiss today").performScrollTo().performClick()
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText("Dismissed today").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithContentDescription("Alarm at", substring = true).assertIsOn()
+            ui.onNodeWithText("Tomorrow at", substring = true).assertExists()
+            assertTrue(store.items.single().due > original.due)
+            ui.onNodeWithText("Undo").performScrollTo().performClick()
+            ui.onNodeWithText("Dismiss today").assertExists()
+            ui.onNodeWithText("Today at", substring = true).assertExists()
+            assertEquals(original, store.items.single())
+        } finally {
+            TimeZone.setDefault(originalZone)
+        }
     }
 
     @Test fun createRecreateToggleDelete() {

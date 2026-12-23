@@ -66,6 +66,25 @@ internal class AlarmStore(private val context: Context) {
     }
 
     fun save(draft: Alarm, now: Long = System.currentTimeMillis()): Boolean {
+        // Changing the schedule or cycling the switch starts a fresh schedule.
+        val previous = items.find { it.id == draft.id }
+        val dismissedOn = previous?.takeIf {
+            it.time == draft.time && it.days == draft.days && it.enabled == draft.enabled
+        }?.dismissedOn
+        return saveSchedule(draft.copy(dismissedOn = dismissedOn), now)
+    }
+
+    fun applyTodayAction(alarm: Alarm, action: TodayAction, now: Long = System.currentTimeMillis()): Boolean {
+        // A ring, edit or date change can invalidate the button before its tap arrives.
+        if (alarm !in items || alarm.todayAction(now) != action) return true
+        val updated = when (action) {
+            TodayAction.Dismiss -> alarm.copy(dismissedOn = now.localDate(), enabled = alarm.days != 0)
+            TodayAction.Undo -> alarm.copy(dismissedOn = null, enabled = true)
+        }
+        return saveSchedule(updated, now)
+    }
+
+    private fun saveSchedule(draft: Alarm, now: Long): Boolean {
         val id = if (draft.id == 0) prefs.getInt("next", 1) else draft.id
         val alarm = draft.copy(id = id, due = if (draft.enabled) draft.nextAfter(now) else 0)
         if (alarm.enabled) {

@@ -7,6 +7,8 @@ import android.hardware.SensorManager
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Vibrator
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
@@ -78,6 +80,88 @@ class AlarmServiceTest {
         assertEquals(saved, restored.consume(saved.id, saved.due, saved.due))
         assertTrue(restored.items.single().due > saved.due)
         assertNull(restored.consume(saved.id, saved.due, saved.due))
+    }
+
+    private fun monday(hour: Int) = LocalDate.of(2026, 1, 12).atTime(hour, 0)
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    @Test fun dismissingOneBackupSurvivesRestoreWithoutAffectingOtherAlarms() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val manager = app.getSystemService(AlarmManager::class.java)
+        val now = monday(6)
+        val store = app.store
+        assertTrue(store.save(Alarm(hour = 7, days = 31), now))
+        assertTrue(store.save(Alarm(hour = 8, days = 127), now))
+        val (first, second) = store.items
+        assertTrue(store.applyTodayAction(first, TodayAction.Dismiss, now))
+        assertEquals(second, store.items.last())
+        assertEquals(second.due, manager.nextAlarmClock.triggerTime)
+
+        manager.cancelAll()
+        val restored = AlarmStore(app)
+        restored.restore(now = now)
+        restored.restore(clockChanged = true, now = now)
+        val skipped = restored.items.first()
+        assertTrue(skipped.enabled)
+        assertEquals(first.days, skipped.days)
+        assertEquals(first.nextAfter(first.due), skipped.due)
+        assertNull(restored.consume(first.id, first.due, first.due))
+        assertEquals(second, restored.consume(second.id, second.due, second.due))
+        assertEquals(skipped.due, manager.nextAlarmClock.triggerTime)
+        assertEquals(skipped, restored.consume(first.id, skipped.due, skipped.due))
+    }
+
+    @Test fun dismissingOneTimeAlarmCancelsItAndUndoRestoresOnlyBeforeItWasDue() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val manager = app.getSystemService(AlarmManager::class.java)
+        val now = monday(6)
+        val store = app.store
+        assertTrue(store.save(Alarm(hour = 7), now))
+        val original = store.items.single()
+        assertTrue(store.applyTodayAction(original, TodayAction.Dismiss, now))
+        val dismissed = store.items.single()
+        assertFalse(dismissed.enabled)
+        assertNull(manager.nextAlarmClock)
+        assertTrue(store.applyTodayAction(dismissed, TodayAction.Undo, now))
+        assertEquals(original, store.items.single())
+        assertEquals(original.due, manager.nextAlarmClock.triggerTime)
+        assertTrue(store.applyTodayAction(original, TodayAction.Dismiss, now))
+        store.applyTodayAction(dismissed, TodayAction.Undo, original.due)
+        assertEquals(dismissed, store.items.single())
+        assertNull(manager.nextAlarmClock)
+    }
+
+    @Test fun lateOrStaleTapsCannotSkipTheNextRing() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val now = monday(6)
+        val store = app.store
+        assertTrue(store.save(Alarm(hour = 7, days = 127), now))
+        val alarm = store.items.single()
+        store.applyTodayAction(alarm, TodayAction.Dismiss, alarm.due)
+        assertEquals(alarm, store.consume(alarm.id, alarm.due, alarm.due))
+        val tomorrow = store.items.single()
+        assertNull(tomorrow.todayAction(alarm.due))
+        store.applyTodayAction(alarm, TodayAction.Dismiss, now)
+        assertEquals(tomorrow, store.items.single())
+    }
+
+    @Test fun failedDismissalKeepsTheScheduleAndOnlyScheduleEditsClearIt() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val now = monday(6)
+        val store = app.store
+        assertTrue(store.save(Alarm(hour = 7, days = 127), now))
+        val alarm = store.items.single()
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        assertFalse(store.applyTodayAction(alarm, TodayAction.Dismiss, now))
+        assertEquals(alarm, AlarmStore(app).items.single())
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        assertTrue(store.applyTodayAction(alarm, TodayAction.Dismiss, now))
+        val dismissed = store.items.single()
+        assertTrue(store.save(dismissed.copy(label = "Backup"), now))
+        assertEquals(dismissed.due, store.items.single().due)
+        assertTrue(store.save(store.items.single().copy(hour = 8), now))
+        assertEquals(monday(8), store.items.single().due)
+        assertNull(store.items.single().dismissedOn)
     }
 
     @Test fun liftKeepsReferenceOnRestart() {

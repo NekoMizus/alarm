@@ -30,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
-import java.time.Instant
-import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.format.DateTimeFormatter
 import java.util.Date
@@ -70,8 +68,9 @@ internal fun currentMillis(): Long {
 @Composable
 internal fun HomeScreen(
     alarms: List<Alarm>, issue: Int?, sensor: Boolean, onSettings: (() -> Unit)?,
-    onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit,
+    onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit, onTodayAction: (Alarm, TodayAction) -> Unit,
 ) {
+    val now = currentMillis()
     var help by rememberSaveable { mutableStateOf(false) }
     if (help) {
         AlertDialog(
@@ -115,7 +114,7 @@ internal fun HomeScreen(
                 if (empty) {
                     Daybreak(Modifier.fillMaxWidth().height(artHeight), centered = true)
                 } else {
-                    NextAlarm(alarms.filter { it.enabled }.minByOrNull { it.due })
+                    NextAlarm(alarms.filter { it.enabled }.minByOrNull { it.due }, now)
                     Spacer(Modifier.height(8.dp))
                 }
             }
@@ -142,7 +141,11 @@ internal fun HomeScreen(
                 }
             }
             items(alarms, key = { it.id }) { alarm ->
-                AlarmRow(alarm, sensor && alarm.liftEnabled, { onEdit(alarm) }, { onToggle(alarm) })
+                AlarmRow(
+                    alarm, sensor && alarm.liftEnabled, alarm.todayAction(now),
+                    edit = { onEdit(alarm) }, toggle = { onToggle(alarm) },
+                    onTodayAction = { onTodayAction(alarm, it) }
+                )
             }
         }
         Button(
@@ -158,8 +161,7 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun NextAlarm(next: Alarm?) {
-    val now = currentMillis()
+private fun NextAlarm(next: Alarm?, now: Long) {
     Daybreak(Modifier.fillMaxWidth().heightIn(min = 174.dp)) {
         Column(Modifier.fillMaxWidth(.7f).padding(start = 20.dp, top = 20.dp, bottom = 66.dp)) {
             Text(
@@ -168,8 +170,8 @@ private fun NextAlarm(next: Alarm?) {
             )
             if (next != null) {
                 val minutes = (next.due - now + 59_999) / 60_000
-                val date = Instant.ofEpochMilli(next.due).atZone(ZoneId.systemDefault()).toLocalDate()
-                val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+                val date = next.due.localDate()
+                val today = now.localDate()
                 val day = when (date) {
                     today -> stringResource(R.string.today)
                     today.plusDays(1) -> stringResource(R.string.tomorrow)
@@ -194,44 +196,78 @@ private fun NextAlarm(next: Alarm?) {
 }
 
 @Composable
-private fun AlarmRow(alarm: Alarm, lift: Boolean, edit: () -> Unit, toggle: () -> Unit) {
+private fun AlarmRow(
+    alarm: Alarm, lift: Boolean, action: TodayAction?,
+    edit: () -> Unit, toggle: () -> Unit, onTodayAction: (TodayAction) -> Unit,
+) {
     val time = alarmTime(alarm)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Row(
+        Column(
             Modifier.clickable(onClickLabel = stringResource(R.string.edit_alarm), onClick = edit)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Column(Modifier.weight(1f).alpha(if (alarm.enabled) 1f else .63f)) {
-                if (alarm.label.isNotBlank()) Text(
-                    alarm.label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    time, fontSize = 35.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-1).sp
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        repeatText(alarm.days), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false)
+            val opacity = if (alarm.enabled) 1f else .63f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).alpha(opacity)) {
+                    if (alarm.label.isNotBlank()) Text(
+                        alarm.label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.width(8.dp))
-                    if (lift) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
-                        if (lift) stringResource(R.string.meters, alarm.liftCm / 100f)
-                        else stringResource(R.string.puzzles), fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.primary
+                        time, fontSize = 35.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-1).sp
                     )
                 }
+                Switch(
+                    checked = alarm.enabled, onCheckedChange = { toggle() },
+                    modifier = Modifier.helpDescription(stringResource(R.string.switch_alarm, time))
+                )
             }
-            Switch(
-                checked = alarm.enabled, onCheckedChange = { toggle() },
-                modifier = Modifier.helpDescription(stringResource(R.string.switch_alarm, time))
-            )
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                val undo = action == TodayAction.Undo
+                if (undo) {
+                    Text(
+                        stringResource(R.string.dismissed_today), Modifier.padding(end = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    AlarmDetails(alarm, lift, Modifier.alpha(opacity).padding(end = 4.dp))
+                }
+                if (action != null) {
+                    val description = if (undo) R.string.undo_dismissal_at else R.string.dismiss_today_at
+                    FilledTonalButton(
+                        onClick = { onTodayAction(action) },
+                        modifier = Modifier.helpDescription(stringResource(description, time)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(stringResource(if (undo) R.string.undo else R.string.dismiss_today))
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun AlarmDetails(alarm: Alarm, lift: Boolean, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            repeatText(alarm.days), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false)
+        )
+        Spacer(Modifier.width(8.dp))
+        if (lift) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            if (lift) stringResource(R.string.meters, alarm.liftCm / 100f)
+            else stringResource(R.string.puzzles), fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }
