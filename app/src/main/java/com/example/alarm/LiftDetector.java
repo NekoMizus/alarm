@@ -73,6 +73,10 @@ final class LiftDetector {
 
     // Return false for stale or invalid input. Never use it to advance a hold.
     boolean sample(long timeMs, float pressure, int targetCm) {
+        return sample(timeMs, pressure, targetCm, true);
+    }
+
+    boolean sample(long timeMs, float pressure, int targetCm, boolean measure) {
         if (!(pressure >= 300 && pressure <= 1100) || timeMs <= lastMs) return false;
         if (firstMs < 0) firstMs = timeMs;
         long elapsed = timeMs - lastMs;
@@ -99,6 +103,11 @@ final class LiftDetector {
         if (baseline == 0) {
             if (timeMs - firstMs < BASELINE_MS && count < samples.length) return true;
             baseline = median();
+        }
+        // Keep the sensor watchdog and motion clock running even during speaker noise.
+        if (!measure) {
+            clearPressureWindow();
+            return true;
         }
         // Use pairs when possible. An unmatched high or low reading in an alternating
         // signal would otherwise make the estimated height jump at every sample.
@@ -135,6 +144,11 @@ final class LiftDetector {
         } else {
             holdMs = (int) Math.min(HOLD_MS, holdMs + elapsed);
         }
+    }
+
+    void clearPressureWindow() {
+        count = heightCm = 0;
+        resetHold();
     }
 
     private void resetHold() {

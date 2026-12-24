@@ -208,6 +208,47 @@ class AlarmUiTest {
         assertEquals(0f, ui.activity.alarms.baseline, 0f)
     }
 
+    @Test fun testLiftUsesQuietMeasurementsAndHonorsManualMute() {
+        val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
+        val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
+        val acceleration = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+        sensors.addSensor(pressure)
+        sensors.addSensor(acceleration)
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
+        ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Lift").performScrollTo().performClick()
+        ui.onNodeWithText("Test lift").performScrollTo().performClick()
+        var time = SystemClock.elapsedRealtimeNanos()
+        fun send(sensor: Sensor, count: Int, vararg values: Float) = ui.runOnIdle {
+            time = maxOf(time, SystemClock.elapsedRealtimeNanos())
+            repeat(count) {
+                time += 100_000_000
+                sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(sensor)
+                    .setTimestamp(time).setValues(values).build())
+            }
+        }
+        send(pressure, 8, 1000f)
+        ui.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            player?.isPlaying == true
+        }
+        send(pressure, 20, 999.60f)
+        ui.onNodeWithText("Highest reading", substring = true).assertDoesNotExist()
+        send(acceleration, 4, 0f, 0f, 11f)
+        send(pressure, 1, 999.60f)
+        ui.onNodeWithText("Checking height", substring = true).assertIsDisplayed()
+        assertEquals(0f, shadowOf(player!!).leftVolume, 0f)
+        send(pressure, 10, 999.90f)
+        ui.onNodeWithText("Highest reading", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Sound").performClick()
+        send(pressure, 35, 999.75f)
+        ui.onNodeWithText("Target reached").assertIsDisplayed()
+        assertEquals(ShadowMediaPlayer.State.END, shadowOf(player!!).state)
+        assertTrue(sensors.listeners.isEmpty())
+    }
+
     @Test fun scheduledAlarmTakesOverFromLiftTestWithoutLosingSoundOrVibration() {
         val sensors = shadowOf(ui.activity.getSystemService(SensorManager::class.java))
         val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)

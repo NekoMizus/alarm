@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.media.MediaPlayer
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Vibrator
@@ -19,7 +20,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowSensor
+import org.robolectric.shadows.ShadowToneGenerator
 import org.robolectric.shadows.SensorEventBuilder
 
 @RunWith(RobolectricTestRunner::class)
@@ -202,6 +205,117 @@ class AlarmServiceTest {
         second.destroy()
     }
 
+    private fun awaitPlayback(player: () -> MediaPlayer?): ShadowMediaPlayer {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (player()?.isPlaying != true) {
+            shadowOf(Looper.getMainLooper()).idle()
+            check(System.nanoTime() < deadline)
+            Thread.yield()
+        }
+        return shadowOf(checkNotNull(player()))
+    }
+
+    @Test fun pickupMutesOnlyAudioAndRetriesRequireFreshQuietPressure() {
+        val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
+        val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
+        val acceleration = ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER)
+        sensors.addSensor(pressure)
+        sensors.addSensor(acceleration)
+        val motor = shadowOf(app.getSystemService(Vibrator::class.java))
+        motor.setHasVibrator(true)
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        // Keep the simulated track longer than the trace to avoid Robolectric loop events.
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(60_000, 0) }
+        val main = shadowOf(Looper.getMainLooper())
+        fun advance(ms: Long) = main.idleFor(ms, TimeUnit.MILLISECONDS)
+        fun send(sensor: Sensor, vararg values: Float) {
+            sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(sensor)
+                .setTimestamp(SystemClock.elapsedRealtimeNanos()).setValues(values).build())
+        }
+        fun pickup() {
+            repeat(24) {
+                advance(10)
+                send(acceleration, 0f, 0f, 11.5f)
+            }
+            send(pressure, 999.6f)
+        }
+        val controller = Robolectric.buildService(AlarmService::class.java).create()
+        val service = controller.get()
+        try {
+            app.store.ringing = Alarm(volume = 60, liftEnabled = true)
+            app.store.baseline = 1000f
+            service.onStartCommand(null, 0, 1)
+            val media = awaitPlayback { player }
+            repeat(30) { advance(100); send(pressure, 999.6f) }
+            assertEquals(.6f, media.leftVolume, .001f)
+            pickup()
+            assertEquals(0f, media.leftVolume, 0f)
+            assertTrue(motor.isVibrating)
+            repeat(5) { advance(40); send(pressure, 999.6f) }
+            assertFalse(service.reading.holding)
+            repeat(6) { advance(100); send(pressure, 1000f) }
+            assertEquals(0, service.reading.heightCm)
+            // Even if the pressure stream stalls, the alarm has to come back.
+            advance(2500)
+            assertEquals(.6f, media.leftVolume, .001f)
+            repeat(22) { advance(100); send(pressure, 999.6f) }
+            assertFalse(service.reading.holding)
+            assertEquals(.6f, media.leftVolume, .001f)
+            // Retry after three audible seconds even if the phone is now held still.
+            advance(600)
+            send(pressure, 999.6f)
+            assertEquals(0f, media.leftVolume, 0f)
+            repeat(20) { advance(100); send(pressure, 1000f) }
+            assertFalse(service.reading.holding)
+            repeat(12) { advance(100); send(pressure, 999.75f) }
+            assertTrue(service.reading.holding)
+            assertEquals(0f, media.leftVolume, 0f)
+            advance(2400)
+            assertEquals(.6f, media.leftVolume, .001f)
+            assertFalse(service.reading.holding)
+            repeat(30) { advance(100); send(pressure, 999.6f) }
+            // The original pickup has expired. Only a new one can silence the alarm.
+            assertEquals(.6f, media.leftVolume, .001f)
+            pickup()
+            assertEquals(0f, media.leftVolume, 0f)
+            service.playPuzzles()
+            assertEquals(.6f, media.leftVolume, .001f)
+            advance(6000)
+            assertTrue(sensors.listeners.isEmpty())
+            assertNotNull(service.puzzles)
+            assertTrue(motor.isVibrating)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test @Config(sdk = [23])
+    fun latePlaybackAndFallbackBeepStayMutedUntilCheckEnds() {
+        val main = shadowOf(Looper.getMainLooper())
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo() }
+        val audio = AlarmAudio(app)
+        try {
+            audio.play(Alarm(volume = 60))
+            audio.muted = true
+            val media = awaitPlayback { player }
+            assertEquals(0f, media.leftVolume, 0f)
+            media.invokeErrorListener(MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+            main.idleFor(2, TimeUnit.SECONDS)
+            assertTrue(ShadowToneGenerator.getPlayedTones().isEmpty())
+            audio.muted = false
+            main.idle()
+            assertEquals(1, ShadowToneGenerator.getPlayedTones().size)
+            audio.muted = true
+            main.idleFor(2, TimeUnit.SECONDS)
+            assertEquals(1, ShadowToneGenerator.getPlayedTones().size)
+        } finally {
+            audio.stop()
+        }
+    }
+
     @Test fun motorRunsThroughNoiseAndHoldUntilHandsFreeDismissal() {
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
         val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
@@ -245,8 +359,11 @@ class AlarmServiceTest {
             assertTrue(motor.isVibrating)
             assertEquals(1000f, app.store.baseline, 0f)
             motion(vibrating = false)
+            sample(999.90f, 16)
+            assertTrue(service.reading.checking)
             sample(999.75f, 18)
             assertTrue(service.reading.holdMs in 1 until LiftDetector.HOLD_MS)
+            assertTrue(service.reading.checking)
             assertNull(service.puzzles)
             assertTrue(motor.isVibrating)
             sample(999.75f, 12)

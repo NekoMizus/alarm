@@ -66,11 +66,13 @@ class AlarmService : Service() {
             playPuzzles()
             ring()
         } else if (monitor == null) {
+            reading = LiftReading()
             monitor = LiftMonitor(
                 this, alarm.liftCm, alarms.baseline,
                 onBaseline = { alarms.baseline = it }, onPlaybackReady = ::ring
             ) {
                 reading = it
+                audio?.muted = it.checking
                 if (it.unavailable) playPuzzles()
                 if (it.complete) finishRing()
             }
@@ -84,7 +86,10 @@ class AlarmService : Service() {
 
     private fun ring() {
         stopOutputs()
-        audio = AlarmAudio(this).also { it.play(alarm) }
+        audio = AlarmAudio(this).also {
+            it.muted = alarm.liftEnabled && reading.checking
+            it.play(alarm)
+        }
         vibration = AlarmVibration(this).also { it.start(alarm.vibration) }
     }
 
@@ -126,6 +131,7 @@ class AlarmService : Service() {
         monitor = null
         if (alarm.liftEnabled) {
             alarm = alarm.copy(liftEnabled = false)
+            audio?.muted = false
             alarms.ringing = alarm
             startForeground(1, notification())
             if (audio == null) ring()

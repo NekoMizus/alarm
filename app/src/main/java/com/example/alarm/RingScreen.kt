@@ -50,13 +50,17 @@ internal fun LiftTest(alarm: Alarm, silent: Boolean, close: () -> Unit) {
     var reading by remember(attempt) { mutableStateOf(LiftReading()) }
     var peakCm by remember(attempt) { mutableIntStateOf(0) }
     var ready by remember(attempt) { mutableStateOf(false) }
+    var audio by remember(attempt) { mutableStateOf<AlarmAudio?>(null) }
     if (!reading.complete && !reading.unavailable) {
         LifecycleResumeEffect(attempt) {
             reading = LiftReading()
             peakCm = 0
-            val monitor = LiftMonitor(context, alarm.liftCm, onPlaybackReady = { ready = true }) {
+            val monitor = LiftMonitor(
+                context, alarm.liftCm, onPlaybackReady = { ready = true }, soundEnabled = { sound }
+            ) {
                 if (!reading.complete) {
                     reading = it
+                    audio?.muted = it.checking
                     peakCm = maxOf(peakCm, it.heightCm)
                 }
             }
@@ -68,9 +72,14 @@ internal fun LiftTest(alarm: Alarm, silent: Boolean, close: () -> Unit) {
         }
         if (ready && sound) {
             LifecycleResumeEffect(attempt) {
-                val audio = AlarmAudio(context)
-                if (AlarmService.active == null) audio.play(alarm) { context.message(R.string.fallback) }
-                onPauseOrDispose { audio.stop() }
+                val player = AlarmAudio(context)
+                audio = player
+                player.muted = reading.checking
+                if (AlarmService.active == null) player.play(alarm) { context.message(R.string.fallback) }
+                onPauseOrDispose {
+                    player.stop()
+                    audio = null
+                }
             }
         }
         if (ready && vibration) {
@@ -153,6 +162,7 @@ private fun LiftScreen(
                     reading.complete -> R.string.test_success
                     !reading.ready -> R.string.establishing
                     reading.holding -> R.string.hold
+                    reading.checking -> R.string.checking_lift
                     reading.heightCm >= targetCm && reading.needsMotion -> R.string.move
                     else -> R.string.raise
                 }
@@ -162,7 +172,8 @@ private fun LiftScreen(
         if (!reading.unavailable) {
             Spacer(Modifier.height(12.dp))
             Text(
-                stringResource(R.string.meters, reading.heightCm.coerceAtLeast(0) / 100f),
+                if (reading.measuring) stringResource(R.string.meters, reading.heightCm.coerceAtLeast(0) / 100f)
+                else stringResource(R.string.waiting_height),
                 fontSize = 36.sp, lineHeight = 44.sp, color = MaterialTheme.colorScheme.primary
             )
             Text(stringResource(R.string.lift_goal, targetCm / 100f))

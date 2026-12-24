@@ -91,22 +91,32 @@ tap **Sound** and **Vibration** independently to compare readings. These
 controls only affect the test. The highest reading stays visible after
 success. Return the phone to the nightstand before tapping **Try again**.
 
-Stand up and raise the phone overhead. Sound and vibration continue
-throughout the lift and the two-second hold. You can complete the lift
-with the screen locked.
+Stand up, raise the phone overhead and keep it there until the alarm stops.
+You can do this with the screen locked. On phones with an accelerometer,
+the alarm briefly mutes its sound when it detects a possible pickup.
+Vibration keeps running. A pause in sound means the app is checking height.
+It still takes a two-second hold at the target to dismiss the alarm.
 
 The service records the bedside pressure before starting sound and vibration,
 waiting at most one second. Both the alarm and lift test estimate relative
 height from pressure. Phone speakers can [disturb barometer readings](https://link.springer.com/article/10.1186/s42400-025-00401-5).
-The app adapts [B-Loc’s one-second smoothing approach](https://taogu.site/pub/paper/B-Loc-%20Scalable%20Floor%20Localization%20using%20Barometer%20on%20Smartphone%20MASS2014.pdf)
-by trimming pressure extremes and averaging the remaining readings over a
-trailing second. This adds a short delay to the height display.
-To reduce motion triggers from vibration, it averages accelerometer readings
+To distinguish pickup from vibration, the app averages accelerometer readings
 along each axis and looks for sustained acceleration or deceleration.
 
-Reaching the full target starts a two-second hold. When an accelerometer is
-available, recent movement is checked only as the hold starts. You can then
-keep your arm still. The progress bar shows elapsed hold time.
+- Each sound pause lasts up to three seconds. The app discards pressure
+  readings from playback and the first 300 ms of silence. A dash appears
+  while waiting for a fresh height. Each check uses the original reference.
+- If a hold is underway, the pause can extend to 5.5 seconds in total.
+  If the hold fails, sound returns for at least three seconds. Another check
+  can start within 12 seconds of the last detected movement. If the phone
+  is already overhead, keep it there for the next check.
+- Without an accelerometer, or with **Sound** off in the test, the app
+  measures continuously. When available, the accelerometer still needs to
+  detect recent movement to start a hold. You can stay still afterward.
+
+The app trims extreme pressure readings and averages the rest over a
+trailing second. This adds a short delay to the height display.
+The progress bar shows elapsed hold time.
 
 To tolerate pressure noise, the hold continues through dips of up to 12% of
 the target (at most 20 cm). Larger dips pause the timer for up to 0.6 seconds.
@@ -148,7 +158,9 @@ The JVM suite uses deterministic pressure traces and Robolectric for service,
 scheduling and Compose interactions. For a device check, schedule an alarm
 a few minutes ahead and lock the screen. Verify idle puzzles keep ringing,
 pauses retain only the total and reaching either goal stops both outputs.
-With **Lift** selected, verify ringing continues while stationary, during
-a partial lift and through the hold until success.
+With **Lift** selected, verify the alarm keeps sounding while stationary.
+Try a partial pickup and check that sound returns, then lift overhead and
+check that the alarm stops only after the full hold. Switch to puzzles
+during a pause and confirm the sound resumes immediately.
 Compare against **Test lift** with both outputs, each one alone and both
 muted. Repeat after a reboot and with a selected audio document.

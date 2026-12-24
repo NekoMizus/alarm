@@ -33,6 +33,35 @@ internal class AlarmAudio(private val context: Context) {
     private var tone: ToneGenerator? = null
     private var enhancer: LoudnessEnhancer? = null
     private var job: Job? = null
+    private var gain = 1f
+
+    // Keep the looping file and its audio session alive across lift checks.
+    var muted = false
+        set(value) {
+            if (field == value) return
+            field = value
+            player?.let { applyVolume(it) }
+            tone?.let { updateBeep(it) }
+        }
+
+    private fun applyVolume(media: MediaPlayer) {
+        val volume = if (muted) 0f else gain
+        media.setVolume(volume, volume)
+    }
+
+    private fun updateBeep(source: ToneGenerator) {
+        job?.cancel()
+        if (muted) {
+            source.stopTone()
+            return
+        }
+        job = scope.launch {
+            while (isActive) {
+                source.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 750)
+                delay(1100)
+            }
+        }
+    }
 
     private fun boost(volume: Int, sessionId: Int) {
         // Never attach to session zero (the global mix). Ramp up to +12 dB at 100%.
@@ -62,6 +91,7 @@ internal class AlarmAudio(private val context: Context) {
     }
 
     fun play(alarm: Alarm, onFallback: () -> Unit = {}) {
+        gain = alarm.volume / 100f
         val sources = listOfNotNull(
             alarm.sound.takeIf { it.isNotEmpty() }?.let(Uri::parse),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -73,12 +103,9 @@ internal class AlarmAudio(private val context: Context) {
             if (!sources.hasNext()) {
                 // The system alarm may itself be set to Silent.
                 tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, alarm.volume) }.getOrNull()
-                tone?.let { boost(alarm.volume, it.audioSessionId) }
-                job = scope.launch {
-                    while (isActive) {
-                        tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 750)
-                        delay(1100)
-                    }
+                tone?.let {
+                    boost(alarm.volume, it.audioSessionId)
+                    updateBeep(it)
                 }
                 return
             }
@@ -100,8 +127,7 @@ internal class AlarmAudio(private val context: Context) {
                         media.prepare()
                     }
                     media.isLooping = true
-                    val gain = alarm.volume / 100f
-                    media.setVolume(gain, gain)
+                    applyVolume(media)
                     boost(alarm.volume, media.audioSessionId)
                     media.setOnErrorListener { failed, _, _ ->
                         if (player === failed) {
