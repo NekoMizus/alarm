@@ -189,8 +189,8 @@ class MainActivity : ComponentActivity() {
                 alarms.items, issue?.message, sensor,
                 onSettings = if (issue != null) ({ openSettings(issue) }) else null,
                 onEdit = { draft = it }, onToggle = { submit(it.copy(enabled = !it.enabled)) },
-                onTodayAction = { alarm, action ->
-                    if (!alarms.applyTodayAction(alarm, action)) blocked = Access.Exact
+                onDismissalAction = { alarm, action ->
+                    if (!alarms.applyDismissalAction(alarm, action)) blocked = Access.Exact
                 }
             )
         } else {

@@ -448,6 +448,17 @@ class AlarmUiTest {
             val store = ui.activity.alarms
             ui.runOnIdle { store.save(Alarm(hour = 13, days = 127)) }
             val original = store.items.single()
+            ui.runOnIdle { store.save(Alarm(hour = 0, days = 127)) }
+            val tomorrow = store.items.first()
+            ui.onNodeWithText("Dismiss today").assertExists()
+            ui.onNodeWithText("Dismiss tomorrow").performScrollTo().performClick()
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText("Off tomorrow").performScrollTo().assertIsDisplayed()
+            assertEquals(original, store.items.last())
+            ui.onNodeWithContentDescription("Undo dismissal of tomorrow’s alarm", substring = true)
+                .performScrollTo().performClick()
+            assertEquals(tomorrow, store.items.first())
+            ui.runOnIdle { store.delete(tomorrow) }
             ui.onNodeWithText("Dismiss today").performScrollTo().performClick()
             ui.activityRule.scenario.recreate()
             ui.onNodeWithText("Dismissed today").performScrollTo().assertIsDisplayed()

@@ -68,7 +68,7 @@ internal fun currentMillis(): Long {
 @Composable
 internal fun HomeScreen(
     alarms: List<Alarm>, issue: Int?, sensor: Boolean, onSettings: (() -> Unit)?,
-    onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit, onTodayAction: (Alarm, TodayAction) -> Unit,
+    onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit, onDismissalAction: (Alarm, DismissalAction) -> Unit,
 ) {
     val now = currentMillis()
     var help by rememberSaveable { mutableStateOf(false) }
@@ -142,9 +142,9 @@ internal fun HomeScreen(
             }
             items(alarms, key = { it.id }) { alarm ->
                 AlarmRow(
-                    alarm, sensor && alarm.liftEnabled, alarm.todayAction(now),
+                    alarm, sensor && alarm.liftEnabled, now,
                     edit = { onEdit(alarm) }, toggle = { onToggle(alarm) },
-                    onTodayAction = { onTodayAction(alarm, it) }
+                    onDismissalAction = { onDismissalAction(alarm, it) }
                 )
             }
         }
@@ -197,10 +197,12 @@ private fun NextAlarm(next: Alarm?, now: Long) {
 
 @Composable
 private fun AlarmRow(
-    alarm: Alarm, lift: Boolean, action: TodayAction?,
-    edit: () -> Unit, toggle: () -> Unit, onTodayAction: (TodayAction) -> Unit,
+    alarm: Alarm, lift: Boolean, now: Long,
+    edit: () -> Unit, toggle: () -> Unit, onDismissalAction: (DismissalAction) -> Unit,
 ) {
     val time = alarmTime(alarm)
+    val action = alarm.dismissalAction(now)
+    val tomorrow = action?.date == now.localDate().plusDays(1)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -231,23 +233,34 @@ private fun AlarmRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                val undo = action == TodayAction.Undo
+                val undo = action?.undo == true
                 if (undo) {
                     Text(
-                        stringResource(R.string.dismissed_today), Modifier.padding(end = 8.dp),
+                        stringResource(if (tomorrow) R.string.dismissed_tomorrow else R.string.dismissed_today),
+                        Modifier.padding(end = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     AlarmDetails(alarm, lift, Modifier.alpha(opacity).padding(end = 4.dp))
                 }
                 if (action != null) {
-                    val description = if (undo) R.string.undo_dismissal_at else R.string.dismiss_today_at
+                    val description = when {
+                        undo && tomorrow -> R.string.undo_tomorrow_at
+                        undo -> R.string.undo_dismissal_at
+                        tomorrow -> R.string.dismiss_tomorrow_at
+                        else -> R.string.dismiss_today_at
+                    }
+                    val label = when {
+                        undo -> R.string.undo
+                        tomorrow -> R.string.dismiss_tomorrow
+                        else -> R.string.dismiss_today
+                    }
                     FilledTonalButton(
-                        onClick = { onTodayAction(action) },
+                        onClick = { onDismissalAction(action) },
                         modifier = Modifier.helpDescription(stringResource(description, time)),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        Text(stringResource(if (undo) R.string.undo else R.string.dismiss_today))
+                        Text(stringResource(label))
                     }
                 }
             }

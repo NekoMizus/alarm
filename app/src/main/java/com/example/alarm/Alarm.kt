@@ -46,7 +46,7 @@ internal data class PuzzleTiming(
     }
 }
 
-internal enum class TodayAction { Dismiss, Undo }
+internal data class DismissalAction(val date: LocalDate, val undo: Boolean)
 
 internal data class Alarm(
     val id: Int = 0,
@@ -77,13 +77,14 @@ internal data class Alarm(
     private fun triggerOn(date: LocalDate, zone: ZoneId) =
         date.atTime(time).atZone(zone).toInstant().toEpochMilli()
 
-    fun todayAction(now: Long, zone: ZoneId = ZoneId.systemDefault()): TodayAction? {
-        val today = now.localDate(zone)
-        return when {
-            dismissedOn == today && triggerOn(today, zone) > now -> TodayAction.Undo
-            enabled && due > now && due.localDate(zone) == today -> TodayAction.Dismiss
-            else -> null
-        }
+    fun dismissalAction(now: Long, zone: ZoneId = ZoneId.systemDefault()): DismissalAction? {
+        // After dismissal, due points to a later ring (or zero for a one-time alarm).
+        val skipped = dismissedOn?.takeIf { triggerOn(it, zone) > now }
+        if (skipped == null && (!enabled || due <= now)) return null
+        val date = skipped ?: due.localDate(zone)
+        // Use the previous local alarm time, even on 23- or 25-hour days.
+        if (now < triggerOn(date.minusDays(1), zone)) return null
+        return DismissalAction(date, undo = skipped != null)
     }
 
     // Resolve each date in local time so DST changes do not shift later alarms.

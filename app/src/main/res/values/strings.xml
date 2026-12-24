@@ -23,8 +23,12 @@
     <string name="dismiss_today">Dismiss today</string>
     <string name="dismiss_today_at">Dismiss today’s alarm at %1$s</string>
     <string name="dismissed_today">Dismissed today</string>
+    <string name="dismiss_tomorrow">Dismiss tomorrow</string>
+    <string name="dismiss_tomorrow_at">Dismiss tomorrow’s alarm at %1$s</string>
+    <string name="dismissed_tomorrow">Off tomorrow</string>
     <string name="undo">Undo</string>
     <string name="undo_dismissal_at">Undo dismissal of today’s alarm at %1$s</string>
+    <string name="undo_tomorrow_at">Undo dismissal of tomorrow’s alarm at %1$s</string>
     <string name="about">How it works</string>
     <string name="about_detail">Play a mix of games to stop your alarm. Fill either the nonstop or total play bar. Use Edit times to set both goals, the time per game and the longest break between moves.\n\nTime counts after three moves. Mistakes are fine. Taking a longer break resets your streak and keeps your total.\n\nOn phones with a barometer, you can choose Lift instead. Raise the phone from your nightstand and hold it above your target for two seconds, or switch to puzzles.</string>
     <string name="ok">Got it</string>

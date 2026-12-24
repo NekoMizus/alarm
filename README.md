@@ -33,14 +33,15 @@ phones with a single vibration strength. At 100%, the motor runs for 980 ms,
 pauses for 80 ms, runs for another 980 ms and pauses for 200 ms before
 repeating. Set vibration to **Off** for sound alone.
 
-## Skip an alarm today
+## Skip an upcoming alarm
 
-Already awake? On the **Alarms** screen, tap **Dismiss today** on each
-alarm you want to skip. The button appears only for alarms still due today.
-Repeating alarms stay on for their next scheduled day. Dismissing a one-time
-alarm cancels its only ring.
+Each alarm can be skipped starting at its scheduled local time the day before
+it rings. For example, you can skip Monday’s 7 AM alarm from Sunday at 7 AM.
+Tap **Dismiss tomorrow** the night before or **Dismiss today** if you’re
+already awake. Repeating alarms stay on for their next scheduled day.
+Dismissing a one-time alarm cancels its only ring.
 
-Tap **Undo** before the original alarm time to restore it. Changing the time
+**Undo** stays available across midnight until the original alarm time. Changing the time
 or repeat days, or switching the alarm off and back on, clears the dismissal.
 Once an alarm starts ringing, complete its wake-up challenge to stop it.
 

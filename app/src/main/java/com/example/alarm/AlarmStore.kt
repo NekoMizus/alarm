@@ -74,12 +74,13 @@ internal class AlarmStore(private val context: Context) {
         return saveSchedule(draft.copy(dismissedOn = dismissedOn), now)
     }
 
-    fun applyTodayAction(alarm: Alarm, action: TodayAction, now: Long = System.currentTimeMillis()): Boolean {
+    fun applyDismissalAction(alarm: Alarm, action: DismissalAction, now: Long = System.currentTimeMillis()): Boolean {
         // A ring, edit or date change can invalidate the button before its tap arrives.
-        if (alarm !in items || alarm.todayAction(now) != action) return true
-        val updated = when (action) {
-            TodayAction.Dismiss -> alarm.copy(dismissedOn = now.localDate(), enabled = alarm.days != 0)
-            TodayAction.Undo -> alarm.copy(dismissedOn = null, enabled = true)
+        if (alarm !in items || alarm.dismissalAction(now) != action) return true
+        val updated = if (action.undo) {
+            alarm.copy(dismissedOn = null, enabled = true)
+        } else {
+            alarm.copy(dismissedOn = action.date, enabled = alarm.days != 0)
         }
         return saveSchedule(updated, now)
     }
