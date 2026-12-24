@@ -206,6 +206,33 @@ internal fun AlarmEditor(
                 }
             }
             Section {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(draft.checkEnabled, role = Role.Switch) {
+                        onChange(draft.copy(checkEnabled = it))
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.wake_check), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Switch(checked = draft.checkEnabled, onCheckedChange = null)
+                }
+                Text(
+                    stringResource(R.string.check_help), Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (draft.checkEnabled) {
+                    Spacer(Modifier.height(16.dp))
+                    val title = stringResource(R.string.check_delay)
+                    SettingTitle(title, stringResource(R.string.minutes, draft.checkMinutes))
+                    val range = Alarm.CHECK_MINUTES
+                    Slider(
+                        value = draft.checkMinutes.toFloat(),
+                        onValueChange = { onChange(draft.copy(checkMinutes = it.roundToInt())) },
+                        valueRange = range.first.toFloat()..range.last.toFloat(),
+                        steps = range.last - range.first - 1, modifier = Modifier.helpDescription(title)
+                    )
+                }
+            }
+            Section {
                 SoundPicker(draft, onChange)
                 Spacer(Modifier.height(16.dp))
                 Level(R.string.volume, draft.volume, 1f) { onChange(draft.copy(volume = it)) }

@@ -322,6 +322,49 @@ class AlarmUiTest {
         assertEquals(0L, ui.activity.alarms.playMs)
     }
 
+    @Test fun wakeCheckDefaultsOffAndPersistsItsDelayWithoutSchedulingDuringPractice() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ui.onNodeWithText("Add alarm").performClick()
+        ui.onNodeWithText("Wake-up check").performScrollTo().assertIsOff().performClick()
+        ui.onNodeWithText("5 min").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Check after").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("12 min").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Try puzzles").performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Save").performClick()
+        val alarm = AlarmStore(ui.activity).items.single()
+        assertTrue(alarm.checkEnabled)
+        assertEquals(12, alarm.checkMinutes)
+        assertNull(ui.activity.alarms.wakeCheck)
+    }
+
+    @Test @Config(sdk = [23, 35])
+    fun wakeCheckSurvivesRecreationAndConfirmsFromLockScreen() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val store = ui.activity.alarms
+        val alarm = Alarm(checkEnabled = true, label = "Morning")
+        val service = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            val check = ui.runOnIdle { store.beginCheck(alarm, System.currentTimeMillis() - 300_000) }
+            ui.onNodeWithText("Wake-up check at").assertIsDisplayed()
+            ui.onNodeWithText("I’m awake").assertDoesNotExist()
+            ui.runOnIdle { service.get().onStartCommand(check.intent(ui.activity), 0, 1) }
+            ui.onNodeWithText("Are you awake?").assertIsDisplayed()
+            ui.activityRule.scenario.recreate()
+            assertEquals(check.deadline, service.get().prompt!!.deadline)
+            assertTrue(ui.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+            ui.onNodeWithText("I’m awake").performScrollTo().performClick()
+            ui.onNodeWithText("Are you awake?").assertDoesNotExist()
+            ui.onNodeWithText("Wake-up check at").assertDoesNotExist()
+            assertNull(store.wakeCheck)
+            assertNull(AlarmService.active)
+        } finally {
+            service.destroy()
+        }
+    }
+
     @Test fun timesAreValidatedPracticedAndSavedWithTheAlarm() {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         shadowOf(ui.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)

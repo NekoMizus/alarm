@@ -90,7 +90,7 @@ internal class AlarmAudio(private val context: Context) {
         tone = null
     }
 
-    fun play(alarm: Alarm, onFallback: () -> Unit = {}) {
+    fun play(alarm: Alarm, brief: Boolean = false, onFallback: () -> Unit = {}) {
         gain = alarm.volume / 100f
         val sources = listOfNotNull(
             alarm.sound.takeIf { it.isNotEmpty() }?.let(Uri::parse),
@@ -126,7 +126,7 @@ internal class AlarmAudio(private val context: Context) {
                         media.setDataSource(context, uri)
                         media.prepare()
                     }
-                    media.isLooping = true
+                    media.isLooping = !brief
                     applyVolume(media)
                     boost(alarm.volume, media.audioSessionId)
                     media.setOnErrorListener { failed, _, _ ->

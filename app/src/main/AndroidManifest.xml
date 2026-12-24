@@ -37,6 +37,10 @@
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
         <receiver
+            android:name=".ConfirmReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+        <receiver
             android:name=".RestoreReceiver"
             android:directBootAware="true"
             android:exported="false">

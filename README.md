@@ -79,6 +79,27 @@ alarm uses them. On a lift alarm, tap **Play puzzles** to switch for this
 ring only. The app switches automatically if the pressure sensor is
 missing, fails to register or stops sending valid readings for ten seconds.
 
+## Check that you're still awake
+
+Turn on **Wake-up check** in an alarm and choose a delay of 1–30 minutes.
+The default delay is five minutes. The check starts off for new alarms and
+alarms saved in earlier versions.
+
+Once you complete the challenge, the alarm goes quiet. The Alarms screen
+shows when to expect the check. When **Are you awake?** appears, tap
+**I’m awake** on the screen or in the notification within 60 seconds.
+A short, quiet alert plays at the start and halfway through, with a light
+vibration if the alarm has vibration enabled.
+
+If time runs out, the full alarm rings again with a fresh challenge. The
+cycle repeats until you confirm. A backup alarm takes priority and starts
+one shared check after its challenge, using the shortest enabled delay.
+
+Editing, deleting or skipping a future alarm leaves a pending check intact.
+Checks survive a restart and work for one-time alarms without enabling
+them again. If exact alarm access is lost during the challenge, the check
+appears immediately. Puzzle practice and lift tests never start checks.
+
 ## Optional lift challenge
 
 Start **Test lift** from the nightstand. The test uses the selected sound,

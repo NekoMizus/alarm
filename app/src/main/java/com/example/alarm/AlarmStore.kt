@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,19 @@ class AlarmApp : Application() {
 
 internal val Context.alarms get() = (applicationContext as AlarmApp).store
 
+// Keep a snapshot independent of the editable alarm and its next scheduled occurrence.
+internal data class WakeCheck(val id: Long, val alarm: Alarm, val due: Long) {
+    val deadline get() = due + 60_000L
+
+    fun intent(context: Context, confirm: Boolean = false) =
+        Intent(context, if (confirm) ConfirmReceiver::class.java else AlarmService::class.java)
+            .setAction(ACTION).setData(Uri.fromParts("wake-check", id.toString(), null))
+
+    companion object {
+        const val ACTION = "com.example.alarm.WAKE_CHECK"
+    }
+}
+
 // The activity, receivers and service all mutate this small collection on the main thread.
 internal class AlarmStore(private val context: Context) {
     private val manager = context.getSystemService(AlarmManager::class.java)
@@ -30,6 +44,11 @@ internal class AlarmStore(private val context: Context) {
     )
 
     var items by mutableStateOf(readItems())
+        private set
+
+    var wakeCheck by mutableStateOf(prefs.getString("checkAlarm", null)?.let {
+        WakeCheck(prefs.getLong("checkId", 0), Alarm.decode(JSONObject(it)), prefs.getLong("checkDue", 0))
+    })
         private set
 
     private fun readItems(): List<Alarm> {
@@ -47,22 +66,64 @@ internal class AlarmStore(private val context: Context) {
     private fun operation(alarm: Alarm): PendingIntent {
         val intent = Intent(context, AlarmService::class.java)
             .putExtra("id", alarm.id).putExtra("due", alarm.due)
+        return serviceIntent(intent, alarm.id)
+    }
+
+    private fun serviceIntent(intent: Intent, requestCode: Int = 0): PendingIntent {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         return if (Build.VERSION.SDK_INT >= 26) {
-            PendingIntent.getForegroundService(context, alarm.id, intent, flags)
+            PendingIntent.getForegroundService(context, requestCode, intent, flags)
         } else {
-            PendingIntent.getService(context, alarm.id, intent, flags)
+            PendingIntent.getService(context, requestCode, intent, flags)
         }
     }
 
-    private fun schedule(alarm: Alarm): Boolean {
+    private fun schedule(alarm: Alarm) = schedule(alarm.due) { operation(alarm) }
+
+    private fun schedule(at: Long, operation: () -> PendingIntent): Boolean {
         if (!canSchedule()) return false
         return try {
-            manager.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.due, show), operation(alarm))
+            manager.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), operation())
             true
         } catch (_: SecurityException) {
             false
         }
+    }
+
+    fun beginCheck(alarm: Alarm, now: Long): WakeCheck {
+        val next = WakeCheck(prefs.getLong("checkId", 0) + 1, alarm, now + alarm.checkMinutes * 60_000L)
+        // If exact alarm access was lost during the challenge, prompt immediately.
+        val scheduled = schedule(next.due) { serviceIntent(next.intent(context)) }
+        val check = if (scheduled) next else next.copy(due = now)
+        prefs.edit {
+            putLong("checkId", check.id)
+            putLong("checkDue", check.due)
+            putString("checkAlarm", check.alarm.encode().toString())
+            remove("ringing")
+            remove("baseline")
+            remove("playMs")
+            remove("retryLift")
+        }
+        wakeCheck = check
+        return check
+    }
+
+    fun scheduleTimeout(check: WakeCheck) {
+        if (wakeCheck == check) schedule(check.deadline) { serviceIntent(check.intent(context)) }
+    }
+
+    fun cancelCheck() {
+        val check = wakeCheck ?: return
+        wakeCheck = null
+        prefs.edit { remove("checkAlarm"); remove("checkDue") }
+        manager.cancel(serviceIntent(check.intent(context)))
+    }
+
+    fun confirmCheck(id: Long, now: Long = System.currentTimeMillis()) {
+        val check = wakeCheck ?: return
+        if (check.id != id || now !in check.due until check.deadline) return
+        cancelCheck()
+        AlarmService.active?.confirmed(check)
     }
 
     fun save(draft: Alarm, now: Long = System.currentTimeMillis()): Boolean {
@@ -105,6 +166,11 @@ internal class AlarmStore(private val context: Context) {
 
     fun restore(clockChanged: Boolean = false, now: Long = System.currentTimeMillis()) {
         if (!canSchedule()) return
+        wakeCheck?.let { check ->
+            if (AlarmService.active?.prompt != check) {
+                schedule(maxOf(now, check.due)) { serviceIntent(check.intent(context)) }
+            }
+        }
         val updated = items.map { alarm ->
             if (!alarm.enabled) return@map alarm
             val next = when {
@@ -137,8 +203,13 @@ internal class AlarmStore(private val context: Context) {
             if (value == null) {
                 remove("baseline")
                 remove("playMs")
+                remove("retryLift")
             }
         }
+
+    var retryLift: Boolean
+        get() = prefs.getBoolean("retryLift", false)
+        set(value) = prefs.edit { putBoolean("retryLift", value) }
 
     var playMs: Long
         get() = prefs.getLong("playMs", 0L)
@@ -147,6 +218,14 @@ internal class AlarmStore(private val context: Context) {
     var baseline: Float
         get() = prefs.getFloat("baseline", 0f)
         set(value) = prefs.edit { putFloat("baseline", value) }
+}
+
+class ConfirmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != WakeCheck.ACTION) return
+        val id = intent.data?.schemeSpecificPart?.toLongOrNull() ?: return
+        context.alarms.confirmCheck(id)
+    }
 }
 
 class RestoreReceiver : BroadcastReceiver() {

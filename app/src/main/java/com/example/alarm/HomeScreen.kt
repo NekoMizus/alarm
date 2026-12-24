@@ -67,7 +67,7 @@ internal fun currentMillis(): Long {
 
 @Composable
 internal fun HomeScreen(
-    alarms: List<Alarm>, issue: Int?, sensor: Boolean, onSettings: (() -> Unit)?,
+    alarms: List<Alarm>, check: WakeCheck?, issue: Int?, sensor: Boolean, onSettings: (() -> Unit)?,
     onEdit: (Alarm) -> Unit, onToggle: (Alarm) -> Unit, onDismissalAction: (Alarm, DismissalAction) -> Unit,
 ) {
     val now = currentMillis()
@@ -80,7 +80,7 @@ internal fun HomeScreen(
             confirmButton = { TextButton(onClick = { help = false }) { Text(stringResource(R.string.ok)) } }
         )
     }
-    val empty = alarms.isEmpty()
+    val empty = alarms.isEmpty() && check == null
     val artHeight = with(LocalDensity.current) {
         (LocalWindowInfo.current.containerSize.height.toDp() * .32f).coerceIn(130.dp, 280.dp)
     }
@@ -111,7 +111,20 @@ internal fun HomeScreen(
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             item {
-                if (empty) {
+                if (check != null) {
+                    Daybreak(Modifier.fillMaxWidth().heightIn(min = 174.dp)) {
+                        Column(Modifier.fillMaxWidth(.7f).padding(start = 20.dp, top = 20.dp, bottom = 66.dp)) {
+                            Text(stringResource(R.string.check_pending), color = Ink, fontWeight = FontWeight.Medium)
+                            Text(
+                                DateFormat.getTimeFormat(LocalContext.current).format(Date(check.due)),
+                                color = Ink, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
+                            )
+                            if (check.alarm.label.isNotBlank()) Text(
+                                check.alarm.label, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else if (empty) {
                     Daybreak(Modifier.fillMaxWidth().height(artHeight), centered = true)
                 } else {
                     NextAlarm(alarms.filter { it.enabled }.minByOrNull { it.due }, now)

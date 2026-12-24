@@ -64,10 +64,13 @@ internal data class Alarm(
     val liftEnabled: Boolean = false,
     val timing: PuzzleTiming = PuzzleTiming(),
     val dismissedOn: LocalDate? = null,
+    val checkEnabled: Boolean = false,
+    val checkMinutes: Int = DEFAULT_CHECK_MINUTES,
 ) {
     init {
         require(hour in 0..23 && minute in 0..59 && days in 0..127)
         require(liftCm in MIN_LIFT..MAX_LIFT && volume in 1..100 && vibration in 0..100)
+        require(checkMinutes in CHECK_MINUTES)
     }
 
     val time: LocalTime get() = LocalTime.of(hour, minute)
@@ -108,11 +111,14 @@ internal data class Alarm(
         .put("liftEnabled", liftEnabled)
         .put("timing", timing.encode())
         .put("dismissedOn", dismissedOn?.toString())
+        .put("checkEnabled", checkEnabled).put("checkMinutes", checkMinutes)
 
     companion object {
         const val DEFAULT_LIFT = 165
         const val MIN_LIFT = 50
         const val MAX_LIFT = 250
+        const val DEFAULT_CHECK_MINUTES = 5
+        val CHECK_MINUTES = 1..30
 
         fun decode(json: JSONObject) = Alarm(
             json.getInt("id"), json.getInt("hour"), json.getInt("minute"), json.getInt("days"),
@@ -122,6 +128,8 @@ internal data class Alarm(
             json.optBoolean("liftEnabled", true), // Older alarms were configured for lift.
             PuzzleTiming.decode(json.optJSONObject("timing")),
             json.optString("dismissedOn").takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) },
+            json.optBoolean("checkEnabled", false),
+            json.optInt("checkMinutes").takeIf { it in CHECK_MINUTES } ?: DEFAULT_CHECK_MINUTES,
         )
     }
 }

@@ -184,9 +184,9 @@ class MainActivity : ComponentActivity() {
         }
         val edited = draft
         if (edited == null) {
-            val issue = warning?.takeIf { alarms.items.isNotEmpty() }
+            val issue = warning?.takeIf { alarms.items.isNotEmpty() || alarms.wakeCheck != null }
             HomeScreen(
-                alarms.items, issue?.message, sensor,
+                alarms.items, alarms.wakeCheck, issue?.message, sensor,
                 onSettings = if (issue != null) ({ openSettings(issue) }) else null,
                 onEdit = { draft = it }, onToggle = { submit(it.copy(enabled = !it.enabled)) },
                 onDismissalAction = { alarm, action ->

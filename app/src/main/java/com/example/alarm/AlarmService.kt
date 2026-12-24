@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +31,9 @@ class AlarmService : Service() {
         private set
     internal var puzzles by mutableStateOf<PuzzleSession?>(null)
         private set
+    internal var prompt by mutableStateOf<WakeCheck?>(null)
+        private set
+    private val checkTimer = Handler(Looper.getMainLooper())
     private var monitor: LiftMonitor? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var audio: AlarmAudio? = null
@@ -36,32 +42,45 @@ class AlarmService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val fired = if (intent == null) alarms.ringing else alarms.consume(
-            intent.getIntExtra("id", 0), intent.getLongExtra("due", 0), System.currentTimeMillis()
-        )
-        if (fired == null) {
-            if (active === this) return START_STICKY
-            stopSelf(startId)
-            return START_NOT_STICKY
+        val now = System.currentTimeMillis()
+        val check = alarms.wakeCheck
+        when {
+            intent?.action == WakeCheck.ACTION || (intent == null && check != null) -> {
+                if (check != null && (intent == null || intent.data == check.intent(this).data) && now >= check.due) {
+                    if (now >= check.deadline) startChallenge(check.alarm)
+                    else if (prompt != check) showPrompt(check, now)
+                }
+            }
+            intent == null -> alarms.ringing?.let { startChallenge(it, restoring = true) }
+            else -> alarms.consume(intent.getIntExtra("id", 0), intent.getLongExtra("due", 0), now)
+                ?.let { startChallenge(it) }
         }
+        if (active === this) return START_STICKY
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
 
+    private fun startChallenge(fired: Alarm, restoring: Boolean = false) {
+        val pending = alarms.wakeCheck
+        if (pending != null) {
+            clearPrompt()
+            alarms.cancelCheck()
+        }
         // Overlaps share one challenge. Never switch back to lift during play.
-        if (intent != null && active == null) alarms.ringing = null
+        if (!restoring && active == null) alarms.ringing = null
         val existing = alarms.ringing
+        val delay = listOfNotNull(fired, existing, pending?.alarm)
+            .filter { it.checkEnabled }.minOfOrNull { it.checkMinutes }
+        if (!restoring) alarms.retryLift = fired.liftEnabled && (existing == null || alarms.retryLift)
         alarm = fired.copy(
             liftCm = maxOf(fired.liftCm, existing?.liftCm ?: 0),
             liftEnabled = fired.liftEnabled && existing?.liftEnabled != false && hasBarometer(),
             timing = puzzles?.timing ?: fired.timing,
+            checkEnabled = delay != null,
+            checkMinutes = delay ?: fired.checkMinutes,
         )
         alarms.ringing = alarm
-        startForeground(1, notification())
-        active = this
-        if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ring").apply {
-                    acquire(60 * 60 * 1000L)
-                }
-        }
+        foreground()
         if (!alarm.liftEnabled) {
             playPuzzles()
             ring()
@@ -81,7 +100,54 @@ class AlarmService : Service() {
             monitor?.targetCm = alarm.liftCm
             if (audio != null) ring()
         }
-        return START_STICKY
+    }
+
+    private fun foreground() {
+        startForeground(if (prompt == null) 1 else 2, notification())
+        active = this
+        if (wakeLock?.isHeld != true) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ring").apply {
+                    acquire(60 * 60 * 1000L)
+                }
+        }
+    }
+
+    private fun showPrompt(check: WakeCheck, now: Long) {
+        alarm = check.alarm
+        prompt = check
+        foreground()
+        // The service timer handles the live screen. The exact alarm survives process death.
+        alarms.scheduleTimeout(check)
+        val remaining = check.deadline - now
+        cue()
+        if (remaining > 30_000) checkTimer.postDelayed({ cue() }, remaining - 30_000)
+        checkTimer.postDelayed({
+            if (prompt == check && alarms.wakeCheck == check) startChallenge(check.alarm)
+        }, remaining)
+    }
+
+    private fun cue() {
+        stopOutputs()
+        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        audio = AlarmAudio(this).also {
+            it.play(alarm.copy(sound = sound.toString(), volume = minOf(20, alarm.volume)), brief = true)
+        }
+        if (alarm.vibration > 0) {
+            vibration = AlarmVibration(this).also { it.start(minOf(12, alarm.vibration)) }
+            checkTimer.postDelayed({ vibration?.stop() }, 150)
+        }
+        checkTimer.postDelayed({ stopOutputs() }, 1_500)
+    }
+
+    private fun clearPrompt() {
+        checkTimer.removeCallbacksAndMessages(null)
+        prompt = null
+        stopOutputs()
+    }
+
+    internal fun confirmed(check: WakeCheck) {
+        if (prompt == check) finishService()
     }
 
     private fun ring() {
@@ -110,23 +176,34 @@ class AlarmService : Service() {
         val open = PendingIntent.getActivity(
             this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val prompt = if (alarm.liftEnabled) getString(R.string.ring_prompt, alarm.liftCm / 100f)
+        val check = prompt
+        val message = if (check != null) getString(R.string.check_notification)
+                     else if (alarm.liftEnabled) getString(R.string.ring_prompt, alarm.liftCm / 100f)
                      else getString(R.string.puzzle_prompt, alarm.timing.nonstop, alarm.timing.total)
-        return NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle(alarm.label.ifBlank { getString(R.string.app_name) })
-            .setContentText(prompt)
+            .setContentTitle(if (check != null) getString(R.string.awake_question)
+                else alarm.label.ifBlank { getString(R.string.app_name) })
+            .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
-            .build()
+        if (check != null) {
+            val confirm = PendingIntent.getBroadcast(this, 0, check.intent(this, confirm = true),
+                PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(R.drawable.ic_alarm, getString(R.string.awake_confirm), confirm)
+            if (Build.VERSION.SDK_INT >= 24) {
+                builder.setWhen(check.deadline).setUsesChronometer(true).setChronometerCountDown(true)
+            }
+        }
+        return builder.build()
     }
 
     internal fun playPuzzles() {
-        if (active !== this || puzzles != null) return
+        if (active !== this || puzzles != null || prompt != null) return
         monitor?.stop()
         monitor = null
         if (alarm.liftEnabled) {
@@ -144,7 +221,19 @@ class AlarmService : Service() {
     }
 
     private fun finishRing() {
-        alarms.ringing = null
+        if (alarm.checkEnabled) {
+            val now = System.currentTimeMillis()
+            val check = alarms.beginCheck(alarm.copy(liftEnabled = alarm.liftEnabled || alarms.retryLift), now)
+            if (check.due == now) {
+                release()
+                showPrompt(check, now)
+                return
+            }
+        } else alarms.ringing = null
+        finishService()
+    }
+
+    private fun finishService() {
         release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -156,7 +245,7 @@ class AlarmService : Service() {
         puzzles = null
         monitor?.stop()
         monitor = null
-        stopOutputs()
+        clearPrompt()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
     }

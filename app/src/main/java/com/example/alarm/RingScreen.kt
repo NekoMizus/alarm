@@ -22,11 +22,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
 import java.util.Date
 
 @Composable
 internal fun RingScreen(service: AlarmService) {
     val alarm = service.alarm
+    service.prompt?.let { check ->
+        WakeCheckScreen(check) { service.alarms.confirmCheck(check.id) }
+        return
+    }
     val title = alarm.label.ifBlank { stringResource(R.string.ring_title) }
     service.puzzles?.let {
         PuzzleScreen(it, title)
@@ -38,6 +43,38 @@ internal fun RingScreen(service: AlarmService) {
         reading = service.reading,
     ) {
         Button(onClick = service::playPuzzles) { Text(stringResource(R.string.play_puzzles)) }
+    }
+}
+
+@Composable
+private fun WakeCheckScreen(check: WakeCheck, confirm: () -> Unit) {
+    fun remaining() = (check.deadline - System.currentTimeMillis()).coerceIn(0, 60_000)
+    val left by produceState(remaining(), check.id) {
+        while (true) {
+            value = remaining()
+            if (value == 0L) break
+            delay((value - 1) % 1_000 + 1)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (check.alarm.label.isNotBlank()) Text(
+            check.alarm.label, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(bottom = 12.dp)
+        )
+        Text(stringResource(R.string.awake_question), style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Daybreak(Modifier.fillMaxWidth().height(145.dp), centered = true)
+        Spacer(Modifier.height(20.dp))
+        Text(stringResource(R.string.check_countdown, (left + 999) / 1_000),
+            fontSize = 44.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.check_notification), textAlign = TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
+        Button(onClick = confirm, enabled = left > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+            Text(stringResource(R.string.awake_confirm), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

@@ -248,6 +248,30 @@ class AlarmServiceTest {
         return shadowOf(checkNotNull(player()))
     }
 
+    @Test fun checkUsesBriefQuietAudioThenRestoresTheFullAlarmVolume() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        var player: MediaPlayer? = null
+        ShadowMediaPlayer.setCreateListener { media, _ -> player = media }
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(90_000, 0) }
+        val controller = Robolectric.buildService(AlarmService::class.java).create()
+        try {
+            val alarm = Alarm(volume = 65, checkEnabled = true)
+            val check = app.store.beginCheck(alarm, System.currentTimeMillis() - 300_000L)
+            controller.get().onStartCommand(check.intent(app), 0, 1)
+            val cue = awaitPlayback { player }
+            assertEquals(.20f, cue.leftVolume, .001f)
+            assertFalse(player!!.isLooping)
+            shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            assertEquals(ShadowMediaPlayer.State.END, cue.state)
+            shadowOf(Looper.getMainLooper()).idleFor(58, TimeUnit.SECONDS)
+            val full = awaitPlayback { player }
+            assertEquals(.65f, full.leftVolume, .001f)
+            assertTrue(player!!.isLooping)
+        } finally {
+            controller.destroy()
+        }
+    }
+
     @Test fun pickupMutesOnlyAudioAndRetriesRequireFreshQuietPressure() {
         val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
         val pressure = ShadowSensor.newInstance(Sensor.TYPE_PRESSURE)
